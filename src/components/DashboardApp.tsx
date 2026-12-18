@@ -7,7 +7,6 @@ import { DEFAULT_IMPORTANCE_LEVELS, ensureSeeded } from '../db/seed';
 import {
   connectGoogleDrive,
   getAccessToken,
-  initDriveAuth,
   runGoogleDriveBackup,
   shouldRunDailyBackup,
 } from '../services/googleDriveBackup';
@@ -85,10 +84,8 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     Promise.all([ensureSeeded(), requestPersistentStorage()]).then(() => {
       if (active) setReady(true);
     });
-    const unsubscribeAuth = initDriveAuth();
     return () => {
       active = false;
-      unsubscribeAuth();
     };
   }, []);
 

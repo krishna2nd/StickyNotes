@@ -36,7 +36,8 @@
     "scripting",
     "alarms",
     "notifications",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "identity"
   ],
   "commands": {
     "_execute_action": {

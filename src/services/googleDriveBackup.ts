@@ -1,46 +1,21 @@
-import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
-import {
-  GoogleAuthProvider,
-  getAuth,
-  onAuthStateChanged,
-  signInWithPopup,
-  type Auth,
-  type User,
-} from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type { StickyDiaryDatabase } from '../db/database';
 import { SettingsRepo } from '../db/repositories';
 import type { AppSettings } from '../types/models';
+import { isExtensionContext } from '../utils/chromeApi';
 import { createStickyDiaryZipBlob } from '../utils/exportImport';
 import { getLocalDateKey } from '../utils/search';
 
-export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
+export const SCOPES = [
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/userinfo.email',
+] as const;
 export const DEFAULT_DRIVE_BACKUP_FILENAME = 'stickydiary-backup.zip';
 
 let cachedAccessToken: string | null = null;
-let isSigningIn = false;
-let firebaseApp: FirebaseApp | null = null;
-let firebaseAuth: Auth | null = null;
 
-function getFirebaseAuth(): Auth {
-  if (!firebaseApp) {
-    firebaseApp = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-  }
-  if (!firebaseAuth) {
-    firebaseAuth = getAuth(firebaseApp);
-  }
-  return firebaseAuth;
-}
-
-function createGoogleProvider(): GoogleAuthProvider {
-  const provider = new GoogleAuthProvider();
-  for (const scope of SCOPES) {
-    provider.addScope(scope);
-  }
-  provider.setCustomParameters({
-    prompt: 'select_account',
-  });
-  return provider;
+export interface DriveUserInfo {
+  email: string | null;
 }
 
 export class DriveAuthExpiredError extends Error {
@@ -58,24 +33,42 @@ export interface DriveFileMetadata {
   size?: string;
 }
 
-export function initDriveAuth(
-  onAuthSuccess?: (user: User, token: string) => void,
-  onAuthFailure?: () => void,
-): () => void {
-  const auth = getFirebaseAuth();
-  return onAuthStateChanged(auth, (user) => {
-    if (user) {
-      if (cachedAccessToken) {
-        onAuthSuccess?.(user, cachedAccessToken);
-      } else if (!isSigningIn) {
-        cachedAccessToken = null;
-        onAuthFailure?.();
-      }
-    } else {
-      cachedAccessToken = null;
-      onAuthFailure?.();
-    }
-  });
+export function getExtensionRedirectUri(): string | null {
+  if (isExtensionContext() && chrome.identity?.getRedirectURL) {
+    return chrome.identity.getRedirectURL();
+  }
+  return null;
+}
+
+export function buildExtensionAuthUrl(clientId: string, redirectUri: string): string {
+  const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  authUrl.searchParams.set('client_id', clientId);
+  authUrl.searchParams.set('redirect_uri', redirectUri);
+  authUrl.searchParams.set('response_type', 'token');
+  authUrl.searchParams.set('scope', SCOPES.join(' '));
+  authUrl.searchParams.set('include_granted_scopes', 'true');
+  authUrl.searchParams.set('prompt', 'select_account');
+  return authUrl.toString();
+}
+
+export function parseOAuthRedirectHash(responseUrl: string): {
+  accessToken: string | null;
+  error: string | null;
+  errorDescription: string | null;
+} {
+  const parsed = new URL(responseUrl);
+  const hashRaw = parsed.hash.startsWith('#') ? parsed.hash.slice(1) : parsed.hash;
+  const searchParams = new URLSearchParams(hashRaw || parsed.search);
+  return {
+    accessToken: searchParams.get('access_token'),
+    error: searchParams.get('error'),
+    errorDescription: searchParams.get('error_description'),
+  };
+}
+
+export function initDriveAuth(): () => void {
+  // No-op on mount: keeps startup free of external scripts (apis.google.com) under MV3 CSP.
+  return () => {};
 }
 
 export function getAccessToken(): string | null {
@@ -86,31 +79,134 @@ export function clearAccessToken(): void {
   cachedAccessToken = null;
 }
 
-export async function connectGoogleDrive(): Promise<{ user: User; accessToken: string }> {
-  const auth = getFirebaseAuth();
-  const provider = createGoogleProvider();
+async function fetchGoogleUserEmail(accessToken: string): Promise<string | null> {
   try {
-    isSigningIn = true;
-    const result = await signInWithPopup(auth, provider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (!credential?.accessToken) {
-      throw new Error('Google Drive authorization did not return an access token.');
-    }
-    cachedAccessToken = credential.accessToken;
-    await SettingsRepo.update({
-      googleDriveConnected: true,
-      googleDriveEmail: result.user.email ?? null,
+    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
     });
-    return { user: result.user, accessToken: cachedAccessToken };
-  } finally {
-    isSigningIn = false;
+    if (!res.ok) return null;
+    const data = (await res.json()) as { email?: string };
+    return typeof data.email === 'string' && data.email.trim() ? data.email.trim() : null;
+  } catch {
+    return null;
   }
 }
 
+async function connectViaExtensionIdentity(): Promise<{ user: DriveUserInfo; accessToken: string }> {
+  if (!chrome.identity?.launchWebAuthFlow || !chrome.identity?.getRedirectURL) {
+    throw new Error(
+      'Browser identity API is unavailable. Reload the extension and ensure the "identity" permission is granted.',
+    );
+  }
+  const clientId = firebaseConfig.oAuthClientId?.trim();
+  if (!clientId) {
+    throw new Error('Missing Google OAuth Client ID configuration.');
+  }
+
+  const redirectUri = chrome.identity.getRedirectURL();
+  const authUrl = buildExtensionAuthUrl(clientId, redirectUri);
+
+  const responseUrl = await new Promise<string>((resolve, reject) => {
+    chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, (callbackUrl) => {
+      const runtimeErr = chrome.runtime.lastError;
+      if (runtimeErr) {
+        reject(new Error(runtimeErr.message || 'Google authorization window was closed or blocked.'));
+        return;
+      }
+      if (!callbackUrl) {
+        reject(new Error('Google authorization did not return a redirect URL.'));
+        return;
+      }
+      resolve(callbackUrl);
+    });
+  });
+
+  const { accessToken, error, errorDescription } = parseOAuthRedirectHash(responseUrl);
+  if (error) {
+    if (error === 'redirect_uri_mismatch') {
+      throw new Error(
+        `Google OAuth redirect_uri_mismatch. Add "${redirectUri}" to Authorized Redirect URIs in your Google Cloud OAuth Client.`,
+      );
+    }
+    throw new Error(errorDescription || `Google authorization failed (${error}).`);
+  }
+  if (!accessToken) {
+    throw new Error('Google Drive authorization did not return an access token.');
+  }
+
+  cachedAccessToken = accessToken;
+  const email = await fetchGoogleUserEmail(accessToken);
+  await SettingsRepo.update({
+    googleDriveConnected: true,
+    googleDriveEmail: email,
+  });
+  return { user: { email }, accessToken: cachedAccessToken };
+}
+
+async function connectViaWebPopup(): Promise<{ user: DriveUserInfo; accessToken: string }> {
+  const [{ getApps, initializeApp }, authMod] = await Promise.all([
+    import('firebase/app'),
+    import('firebase/auth'),
+  ]);
+  const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+  const auth = authMod.getAuth(app);
+  const provider = new authMod.GoogleAuthProvider();
+  for (const scope of SCOPES) {
+    provider.addScope(scope);
+  }
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  const result = await authMod.signInWithPopup(auth, provider);
+  const credential = authMod.GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('Google Drive authorization did not return an access token.');
+  }
+
+  cachedAccessToken = credential.accessToken;
+  const email = result.user.email ?? null;
+  await SettingsRepo.update({
+    googleDriveConnected: true,
+    googleDriveEmail: email,
+  });
+  return { user: { email }, accessToken: cachedAccessToken };
+}
+
+export async function connectGoogleDrive(): Promise<{ user: DriveUserInfo; accessToken: string }> {
+  if (isExtensionContext()) {
+    return connectViaExtensionIdentity();
+  }
+  return connectViaWebPopup();
+}
+
 export async function disconnectGoogleDrive(): Promise<void> {
-  const auth = getFirebaseAuth();
+  const tokenToRevoke = cachedAccessToken;
   cachedAccessToken = null;
-  await auth.signOut();
+
+  if (isExtensionContext()) {
+    if (tokenToRevoke) {
+      try {
+        await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(tokenToRevoke)}`, {
+          method: 'POST',
+        });
+      } catch {
+        // Ignore network errors when revoking locally cached token
+      }
+    }
+  } else {
+    try {
+      const [{ getApps }, authMod] = await Promise.all([
+        import('firebase/app'),
+        import('firebase/auth'),
+      ]);
+      if (getApps().length > 0) {
+        const auth = authMod.getAuth(getApps()[0]);
+        await auth.signOut();
+      }
+    } catch {
+      // Ignore if Firebase Auth was not initialized
+    }
+  }
+
   await SettingsRepo.update({
     googleDriveConnected: false,
     googleDriveEmail: null,

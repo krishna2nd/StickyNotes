@@ -22,6 +22,7 @@ import {
   downloadDriveBackupZip,
   findDriveBackupFile,
   getAccessToken,
+  getExtensionRedirectUri,
   runGoogleDriveBackup,
 } from '../services/googleDriveBackup';
 import { useStickyTheme } from '../state/ThemeContext';
@@ -62,6 +63,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [driveBusy, setDriveBusy] = useState(false);
 
   const dashboardUrl = getDashboardUrl();
+  const extensionRedirectUri = getExtensionRedirectUri();
 
   const updateSettings = async (patch: Parameters<typeof SettingsRepo.update>[0]) => {
     const updated = await SettingsRepo.update(patch);
@@ -238,12 +240,40 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           </div>
 
           {!settings.googleDriveConnected ? (
-            <div className="pt-1">
+            <div className="pt-1 space-y-2">
               <GoogleSignInButton
                 onClick={() => void handleConnectDrive()}
                 loading={driveBusy}
                 label="Connect Google Drive"
               />
+              {extensionRedirectUri && (
+                <div className="text-xs opacity-75 space-y-1">
+                  <div>
+                    Extension OAuth Redirect URI (add to Google Cloud OAuth Client if prompted):
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      size="small"
+                      readOnly
+                      value={extensionRedirectUri}
+                      className="font-mono text-xs"
+                    />
+                    <Button
+                      size="small"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(extensionRedirectUri);
+                          msgApi.success('Redirect URI copied.');
+                        } catch {
+                          msgApi.info(extensionRedirectUri);
+                        }
+                      }}
+                    >
+                      📋 Copy
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
