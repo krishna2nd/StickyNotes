@@ -1,0 +1,446 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Button, Checkbox, Dropdown, Popconfirm, Tooltip } from 'antd';
+import { useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { AttachmentsRepo } from '../db/repositories';
+import { getContentPlugin } from '../plugins/contentTypes';
+import type { Group, ImportanceLevel, Note } from '../types/models';
+import { getNoteCardPalette } from '../utils/color';
+import { extractDomain } from '../utils/reading';
+import { getHighlightSegments } from '../utils/search';
+
+interface NoteCardProps {
+  note: Note;
+  group: Group | undefined;
+  allGroups: Group[];
+  importance: ImportanceLevel;
+  searchQuery: string;
+  isDark: boolean;
+  tintStrength: number;
+  handwriting: boolean;
+  draggable: boolean;
+  selectionMode: boolean;
+  selected: boolean;
+  onToggleSelect: (id: string) => void;
+  onOpenEditor: (note: Note) => void;
+  onOpenReader: (note: Note) => void;
+  onTogglePin: (note: Note) => void;
+  onToggleFavourite: (note: Note) => void;
+  onToggleRead: (note: Note) => void;
+  onToggleArchive: (note: Note) => void;
+  onDelete: (id: string) => void;
+  onChangeGroup: (noteId: string, groupId: string | null) => void;
+  onSelectTag: (tag: string) => void;
+  onToggleChecklist: (note: Note, checkboxIndex: number) => void;
+}
+
+const HighlightText: React.FC<{ text: string; query: string }> = ({ text, query }) => {
+  const segments = useMemo(() => getHighlightSegments(text, query), [text, query]);
+  return (
+    <>
+      {segments.map((seg, i) =>
+        seg.match ? (
+          <mark
+            key={i}
+            className="px-0.5 rounded bg-amber-300/70 text-slate-950"
+          >
+            {seg.text}
+          </mark>
+        ) : (
+          <React.Fragment key={i}>{seg.text}</React.Fragment>
+        ),
+      )}
+    </>
+  );
+};
+
+export const NoteCard: React.FC<NoteCardProps> = ({
+  note,
+  group,
+  allGroups,
+  importance,
+  searchQuery,
+  isDark,
+  tintStrength,
+  handwriting,
+  draggable,
+  selectionMode,
+  selected,
+  onToggleSelect,
+  onOpenEditor,
+  onOpenReader,
+  onTogglePin,
+  onToggleFavourite,
+  onToggleRead,
+  onToggleArchive,
+  onDelete,
+  onChangeGroup,
+  onSelectTag,
+  onToggleChecklist,
+}) => {
+  const [resolvedAttachments, setResolvedAttachments] = useState<Record<string, string>>({});
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: note.id, disabled: !draggable });
+
+  useEffect(() => {
+    let active = true;
+    const objectUrls: string[] = [];
+    if (note.body.includes('attachment://')) {
+      AttachmentsRepo.getForNote(note.id).then((items) => {
+        if (!active) return;
+        const map: Record<string, string> = {};
+        for (const item of items) {
+          const objUrl = URL.createObjectURL(item.blob);
+          objectUrls.push(objUrl);
+          map[item.id] = objUrl;
+        }
+        setResolvedAttachments(map);
+      });
+    }
+    return () => {
+      active = false;
+      for (const u of objectUrls) {
+        URL.revokeObjectURL(u);
+      }
+    };
+  }, [note.id, note.body]);
+
+  const palette = useMemo(
+    () => getNoteCardPalette(importance.color, isDark, tintStrength),
+    [importance.color, isDark, tintStrength],
+  );
+
+  const plugin = useMemo(() => getContentPlugin(note.contentType), [note.contentType]);
+  const DisplayComponent = plugin.DisplayComponent;
+
+  const groupMenuItems = useMemo(
+    () => [
+      {
+        key: 'inbox',
+        label: '📥 Inbox (No group)',
+        onClick: () => onChangeGroup(note.id, null),
+      },
+      ...allGroups.map((g) => ({
+        key: g.id,
+        label: (
+          <span className="inline-flex items-center gap-2">
+            <span
+              style={{
+                display: 'inline-block',
+                width: 10,
+                height: 12,
+                backgroundColor: g.color,
+                clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%)',
+              }}
+            />
+            <span>{g.name}</span>
+          </span>
+        ),
+        onClick: () => onChangeGroup(note.id, g.id),
+      })),
+    ],
+    [allGroups, note.id, onChangeGroup],
+  );
+
+  const bookmarkColor = group?.color ?? (isDark ? '#64748b' : '#94a3b8');
+
+  return (
+    <article
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.65 : 1,
+        backgroundColor: palette.background,
+        borderColor: selected ? '#1677ff' : palette.border,
+        color: palette.text,
+        '--note-fold-color': palette.foldCorner,
+        '--note-scrollbar-thumb': palette.scrollbarThumb,
+      } as React.CSSProperties}
+      className={`sticky-note-card rounded-lg border flex flex-col justify-between p-4 min-h-[240px] max-h-[380px] ${
+        handwriting ? 'sticky-note-handwriting' : ''
+      } ${selected ? 'ring-2 ring-blue-500' : ''}`}
+      data-testid={`note-card-${note.id}`}
+    >
+      <div className="sticky-note-fold" aria-hidden="true" />
+
+      {/* Top Bookmark Ribbon & Header */}
+      <div>
+        <div className="flex items-start justify-between gap-2 pr-5 mb-2">
+          <div className="flex items-start gap-1.5 min-w-0 flex-1">
+            {selectionMode && (
+              <Checkbox
+                checked={selected}
+                onChange={() => onToggleSelect(note.id)}
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`Select note ${note.title || 'Untitled'}`}
+              />
+            )}
+            {draggable && (
+              <button
+                type="button"
+                {...attributes}
+                {...listeners}
+                className="cursor-grab active:cursor-grabbing bg-transparent border-0 p-0 text-xs opacity-60 hover:opacity-100 mt-0.5"
+                aria-label={`Drag to reorder ${note.title || 'Untitled'}`}
+                onClick={(e) => e.stopPropagation()}
+              >
+                ⋮⋮
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenEditor(note)}
+              className="text-left bg-transparent border-0 p-0 text-inherit cursor-pointer font-semibold text-base leading-snug break-words flex-1 hover:underline"
+            >
+              {note.pinned && <span className="mr-1" aria-label="Pinned">📌</span>}
+              <HighlightText text={note.title || 'Untitled Note'} query={searchQuery} />
+            </button>
+          </div>
+
+          <Dropdown menu={{ items: groupMenuItems }} trigger={['click']}>
+            <Tooltip title={group ? `Group: ${group.name} (click to change)` : 'Inbox (click to assign group)'}>
+              <button
+                type="button"
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`Change group for ${note.title || 'Untitled'}`}
+                className="bg-transparent border-0 p-1 cursor-pointer hover:scale-110 transition-transform shrink-0"
+                title={group ? group.name : 'Inbox'}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    display: 'inline-block',
+                    width: 14,
+                    height: 18,
+                    backgroundColor: bookmarkColor,
+                    clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%)',
+                    boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
+                  }}
+                />
+              </button>
+            </Tooltip>
+          </Dropdown>
+        </div>
+
+        {/* Source URL bar for Web Clips and Read Later Links */}
+        {note.url && (
+          <div
+            className="flex items-center gap-1.5 text-xs mb-2 truncate"
+            style={{ color: palette.mutedText }}
+          >
+            {note.favicon ? (
+              <img
+                src={note.favicon}
+                alt=""
+                width={14}
+                height={14}
+                referrerPolicy="no-referrer"
+                className="rounded-sm shrink-0"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                }}
+              />
+            ) : (
+              <span aria-hidden="true">🌐</span>
+            )}
+            <a
+              href={note.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="truncate underline-offset-2 hover:underline text-inherit"
+            >
+              <HighlightText text={extractDomain(note.url)} query={searchQuery} />
+            </a>
+            {note.readingTimeMin > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="shrink-0 tabular-nums">{note.readingTimeMin} min read</span>
+              </>
+            )}
+            {note.type === 'link' && note.read && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="shrink-0">✅ Read</span>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Scrollable Note Content Body (Mac-like hover scrollbar) */}
+      <div
+        className="mac-scroll flex-1 pr-1 my-1 cursor-pointer"
+        style={{ maxHeight: 205 }}
+        onClick={() => onOpenEditor(note)}
+      >
+        <DisplayComponent
+          value={note.body}
+          compact
+          isDark={isDark}
+          resolvedAttachments={resolvedAttachments}
+          onToggleChecklist={(idx) => onToggleChecklist(note, idx)}
+        />
+      </div>
+
+      {/* Metadata & Action Bar */}
+      <div className="pt-2 mt-1 border-t border-black/10 dark:border-white/10">
+        <div
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs mb-1.5"
+          style={{ color: palette.mutedText }}
+        >
+          <span className="inline-flex items-center gap-1 font-medium">
+            <span aria-hidden="true">{importance.glyph}</span>
+            <span>{importance.label}</span>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="tabular-nums">{new Date(note.updatedAt).toLocaleDateString()}</span>
+          {note.contentType !== 'markdown' && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{plugin.label}</span>
+            </>
+          )}
+          {note.tags.map((tag) => (
+            <React.Fragment key={tag}>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectTag(tag);
+                }}
+                className="bg-transparent border-0 p-0 text-xs text-inherit cursor-pointer hover:underline"
+              >
+                #<HighlightText text={tag} query={searchQuery} />
+              </button>
+            </React.Fragment>
+          ))}
+        </div>
+
+        {note.reminderAt && (
+          <div className="text-xs mb-1.5 tabular-nums" style={{ color: palette.mutedText }}>
+            ⏰ {new Date(note.reminderAt).toLocaleString()}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-1">
+          <div className="flex items-center gap-1 flex-wrap">
+            <Tooltip title={note.pinned ? 'Unpin note' : 'Pin note'}>
+              <Button
+                size="small"
+                type="text"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTogglePin(note);
+                }}
+                aria-label={note.pinned ? `Unpin ${note.title}` : `Pin ${note.title}`}
+              >
+                <span style={{ opacity: note.pinned ? 1 : 0.45 }}>📌</span>
+              </Button>
+            </Tooltip>
+
+            <Tooltip title={note.favourite ? 'Remove favourite' : 'Favourite'}>
+              <Button
+                size="small"
+                type="text"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFavourite(note);
+                }}
+                aria-label={note.favourite ? `Unfavourite ${note.title}` : `Favourite ${note.title}`}
+              >
+                <span style={{ opacity: note.favourite ? 1 : 0.45 }}>⭐</span>
+              </Button>
+            </Tooltip>
+
+            {note.type === 'link' && (
+              <Tooltip title={note.read ? 'Mark as unread' : 'Mark as read'}>
+                <Button
+                  size="small"
+                  type="text"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleRead(note);
+                  }}
+                  aria-label={note.read ? `Mark ${note.title} unread` : `Mark ${note.title} read`}
+                >
+                  <span style={{ opacity: note.read ? 1 : 0.45 }}>✅</span>
+                </Button>
+              </Tooltip>
+            )}
+
+            {(note.articleHtml || note.type === 'link' || note.type === 'clip') && (
+              <Tooltip title="Open offline Reader View">
+                <Button
+                  size="small"
+                  type="text"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenReader(note);
+                  }}
+                  aria-label={`Open reader view for ${note.title}`}
+                >
+                  📖
+                </Button>
+              </Tooltip>
+            )}
+
+            <Tooltip title={note.archived ? 'Unarchive note' : 'Archive note'}>
+              <Button
+                size="small"
+                type="text"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleArchive(note);
+                }}
+                aria-label={note.archived ? `Unarchive ${note.title}` : `Archive ${note.title}`}
+              >
+                🗄️
+              </Button>
+            </Tooltip>
+
+            <Tooltip title="Edit note">
+              <Button
+                size="small"
+                type="text"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenEditor(note);
+                }}
+                aria-label={`Edit ${note.title || 'Untitled Note'}`}
+              >
+                ✏️
+              </Button>
+            </Tooltip>
+          </div>
+
+          <Popconfirm
+            title="Delete this note?"
+            description="This permanently removes the note and its attachments."
+            okText="Delete"
+            okButtonProps={{ danger: true }}
+            onConfirm={() => onDelete(note.id)}
+          >
+            <Button
+              size="small"
+              type="text"
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`Delete ${note.title || 'Untitled Note'}`}
+            >
+              🗑️
+            </Button>
+          </Popconfirm>
+        </div>
+      </div>
+    </article>
+  );
+};

@@ -1,0 +1,6 @@
+{
+  "name": "StickyDiary",
+  "description": "Brave-compatible sticky-note diary, OneNote-style tabbed notebook, Evernote web clipper, and Pocket read-later browser extension with local IndexedDB storage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
