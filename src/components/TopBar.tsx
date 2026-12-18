@@ -5,6 +5,7 @@ import type { ThemeMode } from '../types/models';
 interface TopBarProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  showSearchBar?: boolean;
   onNewNote: () => void;
   onOpenImportExport: () => void;
   onOpenSmartTriage: () => void;
@@ -20,6 +21,7 @@ interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = ({
   searchQuery,
   onSearchChange,
+  showSearchBar = true,
   onNewNote,
   onOpenImportExport,
   onOpenSmartTriage,
@@ -54,15 +56,17 @@ export const TopBar: React.FC<TopBarProps> = ({
           ➕ New Note
         </Button>
 
-        <Input
-          allowClear
-          value={searchQuery}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search title, text, tags, URL..."
-          prefix={<span aria-hidden="true" className="opacity-65">🔍</span>}
-          className="w-full sm:flex-1 sm:max-w-md sm:order-2 min-w-[160px]"
-          aria-label="Search notes"
-        />
+        {showSearchBar && (
+          <Input
+            allowClear
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Search title, text, tags, URL..."
+            prefix={<span aria-hidden="true" className="opacity-65">🔍</span>}
+            className="w-full sm:flex-1 sm:max-w-md sm:order-2 min-w-[160px]"
+            aria-label="Search notes"
+          />
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">

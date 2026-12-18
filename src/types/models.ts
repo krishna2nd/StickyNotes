@@ -95,6 +95,10 @@ export interface AppSettings {
   lastActiveTab: string;
   diaryView: boolean;
   sortBy: SortOption;
+  showTopBar: boolean;
+  showSearchBar: boolean;
+  showTabsBar: boolean;
+  showFilterBar: boolean;
   seeded: boolean;
 }
 

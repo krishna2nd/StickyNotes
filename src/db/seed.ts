@@ -64,6 +64,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastActiveTab: 'all',
   diaryView: false,
   sortBy: 'updatedAt',
+  showTopBar: true,
+  showSearchBar: true,
+  showTabsBar: true,
+  showFilterBar: true,
   seeded: false,
 };
 

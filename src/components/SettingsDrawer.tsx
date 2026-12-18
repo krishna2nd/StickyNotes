@@ -16,13 +16,15 @@ import {
 import { ImportanceRepo, SettingsRepo } from '../db/repositories';
 import { useStickyTheme } from '../state/ThemeContext';
 import type { AppFontFamily, CustomTheme, Group, ImportanceLevel, ThemeMode } from '../types/models';
-import { getDashboardUrl, syncStartupSettingsToExtensionStorage } from '../utils/chromeApi';
+import { getDashboardUrl, isExtensionContext, syncStartupSettingsToExtensionStorage } from '../utils/chromeApi';
 
 interface SettingsDrawerProps {
   open: boolean;
   onClose: () => void;
   groups: Group[];
   importanceLevels: ImportanceLevel[];
+  activeTab: string;
+  onSelectTab: (tab: string) => void;
 }
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
@@ -30,6 +32,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onClose,
   groups,
   importanceLevels,
+  activeTab,
+  onSelectTab,
 }) => {
   const { settings, resolved } = useStickyTheme();
   const [msgApi, contextHolder] = message.useMessage();
@@ -124,11 +128,17 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           </div>
 
           <div className="space-y-1">
-            <div className="text-xs font-medium opacity-80">🗂️ Default tab on open</div>
+            <div className="text-xs font-medium opacity-80">🗂️ Default group tab on open</div>
             <Select
               className="w-full"
               value={settings.defaultTab}
-              onChange={(val) => void updateSettings({ defaultTab: val })}
+              onChange={(val) => {
+                void updateSettings({ defaultTab: val });
+                if (val !== 'last-used') {
+                  onSelectTab(val);
+                }
+              }}
+              aria-label="Default group tab on open"
               options={[
                 { value: 'last-used', label: 'Last used tab' },
                 { value: 'all', label: '🗂️ All' },
@@ -139,6 +149,77 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               ]}
             />
           </div>
+
+          <div className="space-y-1">
+            <div className="text-xs font-medium opacity-80">📍 Currently displayed tab</div>
+            <Select
+              className="w-full"
+              value={activeTab}
+              onChange={(val) => onSelectTab(val)}
+              aria-label="Currently displayed tab"
+              options={[
+                { value: 'all', label: '🗂️ All' },
+                { value: 'inbox', label: '📥 Inbox' },
+                ...groups.map((g) => ({ value: g.id, label: `🔖 ${g.name}` })),
+                { value: 'read-later', label: '📖 Read Later' },
+                { value: 'clips', label: '✂️ Clips' },
+                { value: 'archive', label: '🗄️ Archive' },
+              ]}
+            />
+          </div>
+
+          <Divider className="my-2" />
+
+          <h3 className="text-sm font-semibold m-0">🎛️ Workspace Bars Visibility</h3>
+
+          <div className="flex items-center justify-between">
+            <span className="text-sm">🔍 Show search bar</span>
+            <Switch
+              checked={settings.showSearchBar ?? true}
+              onChange={(val) => void updateSettings({ showSearchBar: val })}
+              aria-label="Show search bar"
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-sm">🧭 Show top header bar</span>
+            <Switch
+              checked={settings.showTopBar ?? true}
+              onChange={(val) => void updateSettings({ showTopBar: val })}
+              aria-label="Show top header bar"
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-sm">🔖 Show bookmark tabs bar</span>
+            <Switch
+              checked={settings.showTabsBar ?? true}
+              onChange={(val) => void updateSettings({ showTabsBar: val })}
+              aria-label="Show bookmark tabs bar"
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-sm">🎛️ Show filter &amp; sort bar</span>
+            <Switch
+              checked={settings.showFilterBar ?? true}
+              onChange={(val) => void updateSettings({ showFilterBar: val })}
+              aria-label="Show filter and sort bar"
+            />
+          </div>
+
+          {!isExtensionContext() && (
+            <div className="pt-1">
+              <Button
+                type="default"
+                block
+                href="/stickydiary-extension.zip"
+                download="stickydiary-extension.zip"
+              >
+                📦 Download Brave Extension (.zip)
+              </Button>
+            </div>
+          )}
 
           <Alert
             type="info"

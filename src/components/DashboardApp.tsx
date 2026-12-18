@@ -226,6 +226,11 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     );
   }
 
+  const showTopBar = settings.showTopBar ?? true;
+  const showSearchBar = settings.showSearchBar ?? true;
+  const showTabsBar = settings.showTabsBar ?? true;
+  const showFilterBar = settings.showFilterBar ?? true;
+
   return (
     <div
       className="min-h-screen w-full flex flex-col"
@@ -235,34 +240,58 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       }}
     >
       {contextHolder}
-      <TopBar
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onNewNote={() => void handleNewNote()}
-        onOpenImportExport={() => setImportExportOpen(true)}
-        onOpenSmartTriage={() => setSmartTriageOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenPopupPreview={onOpenPopupPreview}
-        themeMode={settings.themeMode}
-        onToggleDarkMode={() =>
-          void SettingsRepo.update({
-            themeMode: resolved.isDark ? 'light' : 'pure-dark',
-          })
-        }
-        isDark={resolved.isDark}
-        bgContainer={resolved.bgContainer}
-        borderColor={resolved.borderColor}
-      />
+      {showTopBar ? (
+        <TopBar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          showSearchBar={showSearchBar}
+          onNewNote={() => void handleNewNote()}
+          onOpenImportExport={() => setImportExportOpen(true)}
+          onOpenSmartTriage={() => setSmartTriageOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenPopupPreview={onOpenPopupPreview}
+          themeMode={settings.themeMode}
+          onToggleDarkMode={() =>
+            void SettingsRepo.update({
+              themeMode: resolved.isDark ? 'light' : 'pure-dark',
+            })
+          }
+          isDark={resolved.isDark}
+          bgContainer={resolved.bgContainer}
+          borderColor={resolved.borderColor}
+        />
+      ) : (
+        <div className="fixed top-3 right-4 z-40 flex items-center gap-1.5">
+          <Button
+            size="small"
+            type="primary"
+            onClick={() => void handleNewNote()}
+            aria-label="Create new note (Ctrl+N)"
+          >
+            ➕
+          </Button>
+          <Button
+            size="small"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Open Settings"
+            title="Settings"
+          >
+            ⚙️
+          </Button>
+        </div>
+      )}
 
-      <BookmarkTabs
-        activeTab={activeTab}
-        onChangeTab={(k) => void handleTabChange(k)}
-        groups={groups}
-        counts={counts}
-        onOpenGroupManager={() => setGroupModalOpen(true)}
-        bgContainer={resolved.bgContainer}
-        borderColor={resolved.borderColor}
-      />
+      {showTabsBar && (
+        <BookmarkTabs
+          activeTab={activeTab}
+          onChangeTab={(k) => void handleTabChange(k)}
+          groups={groups}
+          counts={counts}
+          onOpenGroupManager={() => setGroupModalOpen(true)}
+          bgContainer={resolved.bgContainer}
+          borderColor={resolved.borderColor}
+        />
+      )}
 
       {showWelcomeBanner && (
         <div className="px-4 md:px-6 pt-3">
@@ -277,40 +306,42 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
         </div>
       )}
 
-      <FilterBar
-        activeTab={activeTab}
-        importanceLevels={importanceLevels}
-        importanceFilter={importanceFilter}
-        onImportanceFilterChange={setImportanceFilter}
-        availableTags={availableTags}
-        tagFilter={tagFilter}
-        onTagFilterChange={setTagFilter}
-        dateRange={dateRange}
-        onDateRangeChange={setDateRange}
-        sortBy={settings.sortBy}
-        onSortByChange={(sort: SortOption) => void SettingsRepo.update({ sortBy: sort })}
-        diaryView={settings.diaryView}
-        onDiaryViewChange={(checked) => void SettingsRepo.update({ diaryView: checked })}
-        handwritingNotes={settings.handwritingNotes}
-        onHandwritingChange={(checked) => void SettingsRepo.update({ handwritingNotes: checked })}
-        readLaterFilter={readLaterFilter}
-        onReadLaterFilterChange={setReadLaterFilter}
-        selectedNoteIds={selectedNoteIds}
-        selectionMode={selectionMode}
-        onToggleSelectionMode={() => setSelectionMode((prev) => !prev)}
-        onClearSelection={() => setSelectedNoteIds([])}
-        onExportSelected={() => setImportExportOpen(true)}
-        hasActiveFilters={hasActiveFilters}
-        onResetFilters={() => {
-          setSearchQuery('');
-          setImportanceFilter(null);
-          setTagFilter(null);
-          setDateRange(null);
-          setReadLaterFilter('all');
-        }}
-      />
+      {showFilterBar && (
+        <FilterBar
+          activeTab={activeTab}
+          importanceLevels={importanceLevels}
+          importanceFilter={importanceFilter}
+          onImportanceFilterChange={setImportanceFilter}
+          availableTags={availableTags}
+          tagFilter={tagFilter}
+          onTagFilterChange={setTagFilter}
+          dateRange={dateRange}
+          onDateRangeChange={setDateRange}
+          sortBy={settings.sortBy}
+          onSortByChange={(sort: SortOption) => void SettingsRepo.update({ sortBy: sort })}
+          diaryView={settings.diaryView}
+          onDiaryViewChange={(checked) => void SettingsRepo.update({ diaryView: checked })}
+          handwritingNotes={settings.handwritingNotes}
+          onHandwritingChange={(checked) => void SettingsRepo.update({ handwritingNotes: checked })}
+          readLaterFilter={readLaterFilter}
+          onReadLaterFilterChange={setReadLaterFilter}
+          selectedNoteIds={selectedNoteIds}
+          selectionMode={selectionMode}
+          onToggleSelectionMode={() => setSelectionMode((prev) => !prev)}
+          onClearSelection={() => setSelectedNoteIds([])}
+          onExportSelected={() => setImportExportOpen(true)}
+          hasActiveFilters={hasActiveFilters}
+          onResetFilters={() => {
+            setSearchQuery('');
+            setImportanceFilter(null);
+            setTagFilter(null);
+            setDateRange(null);
+            setReadLaterFilter('all');
+          }}
+        />
+      )}
 
-      <main className="flex-1 w-full">
+      <main className={`flex-1 w-full ${!showFilterBar ? 'pt-4' : ''} ${!showTopBar && !showTabsBar ? 'pt-12' : ''}`}>
         <NoteBoard
           loading={!ready}
           notes={visibleNotes}
@@ -390,6 +421,8 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
         onClose={() => setSettingsOpen(false)}
         groups={groups}
         importanceLevels={importanceLevels}
+        activeTab={activeTab}
+        onSelectTab={(tab) => void handleTabChange(tab)}
       />
 
       <SmartTriageModal

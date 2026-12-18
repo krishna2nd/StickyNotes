@@ -80,17 +80,29 @@ describe('StickyDiary Repositories', () => {
     ).rejects.toThrow(/5 MB/);
   });
 
-  it('persists and updates user settings', async () => {
+  it('persists and updates user settings including bar visibility and defaultTab', async () => {
     const updated = await settingsRepo.update({
       themeMode: 'pure-dark',
       fontSize: 16,
       openOnStartup: false,
+      showTopBar: false,
+      showSearchBar: false,
+      showTabsBar: false,
+      showFilterBar: false,
+      defaultTab: 'grp-friday-trade',
     });
     expect(updated.themeMode).toBe('pure-dark');
     expect(updated.fontSize).toBe(16);
     expect(updated.openOnStartup).toBe(false);
+    expect(updated.showTopBar).toBe(false);
+    expect(updated.showSearchBar).toBe(false);
+    expect(updated.showTabsBar).toBe(false);
+    expect(updated.showFilterBar).toBe(false);
+    expect(updated.defaultTab).toBe('grp-friday-trade');
 
     const fetched = await settingsRepo.get();
     expect(fetched.themeMode).toBe('pure-dark');
+    expect(fetched.showTabsBar).toBe(false);
+    expect(fetched.defaultTab).toBe('grp-friday-trade');
   });
 });

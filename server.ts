@@ -60,6 +60,15 @@ async function startServer(): Promise<void> {
 
   app.use(express.json({ limit: '2mb' }));
 
+  app.get('/stickydiary-extension.zip', (_req: Request, res: Response) => {
+    const zipPath = path.resolve(__dirname, 'stickydiary-extension.zip');
+    if (!fs.existsSync(zipPath)) {
+      res.status(404).json({ error: 'Extension zip has not been built yet.' });
+      return;
+    }
+    res.download(zipPath, 'stickydiary-extension.zip');
+  });
+
   app.post('/api/decisions/triage', async (req: Request, res: Response) => {
     const decisionsAi = createDecisionsClient();
     if (!decisionsAi) {
