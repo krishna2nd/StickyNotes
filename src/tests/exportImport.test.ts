@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { StickyDiaryDatabase } from '../db/database';
 import { GroupsRepository, NotesRepository } from '../db/repositories';
 import {
+  createStickyDiaryZipBlob,
   exportStickyDiaryBackup,
   importStickyDiaryBackup,
   parseAndValidateBackup,
+  parseZipOrJsonBackup,
 } from '../utils/exportImport';
 
 describe('Export / Import & Zod Validation', () => {
@@ -58,6 +60,21 @@ describe('Export / Import & Zod Validation', () => {
     expect(restoredNotes).toHaveLength(1);
     expect(restoredNotes[0].id).toBe(note.id);
     expect(restoredNotes[0].tags).toEqual(['offline', 'dexie']);
+  });
+
+  it('round-trips a zipped backup archive through JSZip and Zod validation', async () => {
+    const notesA = new NotesRepository(dbA);
+    const created = await notesA.create({ title: 'Zipped Note', body: '- [ ] Pack zip' });
+    const { blob } = await createStickyDiaryZipBlob(dbA, { scope: 'all' });
+    const zipBlob = new Blob([await blob.arrayBuffer()], { type: 'application/zip' });
+
+    const parsed = await parseZipOrJsonBackup(zipBlob);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.summary.noteCount).toBe(1);
+    await importStickyDiaryBackup(dbB, parsed.data, 'replace-all');
+    expect((await dbB.notes.get(created.id))?.title).toBe('Zipped Note');
   });
 
   it('supports skip-existing and overwrite-newer merge strategies', async () => {

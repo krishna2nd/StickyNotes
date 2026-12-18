@@ -308,29 +308,81 @@ export const NoteEditorDrawer: React.FC<NoteEditorDrawerProps> = ({
       }
       footer={
         draft && (
-          <div className="flex items-center justify-between">
-            <Popconfirm
-              title="Delete this note?"
-              description="This permanently deletes the note and its local attachments."
-              okText="Delete"
-              okButtonProps={{ danger: true }}
-              onConfirm={async () => {
-                await NotesRepo.remove(draft.id);
-                onClose();
-              }}
-            >
-              <Button danger>🗑️ Delete</Button>
-            </Popconfirm>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {draft.deletedAt != null ? (
+                <>
+                  <Button
+                    type="primary"
+                    onClick={async () => {
+                      await NotesRepo.restoreFromBin(draft.id);
+                      msgApi.success('Note restored from Recycle Bin.');
+                      onClose();
+                    }}
+                  >
+                    ♻️ Restore Note
+                  </Button>
+                  <Popconfirm
+                    title="Permanently delete this note?"
+                    description="This permanently deletes the note and its local attachments."
+                    okText="Delete forever"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={async () => {
+                      await NotesRepo.remove(draft.id);
+                      onClose();
+                    }}
+                  >
+                    <Button danger>🗑️ Delete Forever</Button>
+                  </Popconfirm>
+                </>
+              ) : (
+                <Button
+                  danger
+                  onClick={async () => {
+                    await NotesRepo.moveToBin(draft.id);
+                    await scheduleNoteReminder(draft.id, '', null);
+                    onClose();
+                  }}
+                >
+                  🗑️ Move to Bin
+                </Button>
+              )}
 
-            <Button
-              type="primary"
-              onClick={async () => {
-                await flushSave(draft);
-                onClose();
-              }}
-            >
-              Done
-            </Button>
+              <Button
+                onClick={async () => {
+                  const copy = await NotesRepo.create({
+                    type: draft.type,
+                    contentType: draft.contentType,
+                    title: draft.title ? `${draft.title} (Copy)` : 'Untitled Copy',
+                    body: draft.body,
+                    importanceId: draft.importanceId,
+                    groupId: draft.groupId,
+                    tags: [...draft.tags],
+                    url: draft.url,
+                    favicon: draft.favicon,
+                  });
+                  msgApi.success(`Duplicated "${copy.title}".`);
+                }}
+              >
+                📄 Duplicate
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <span className="text-xs opacity-65 tabular-nums">
+                {draft.body.trim() ? draft.body.trim().split(/\s+/).length : 0} words ·{' '}
+                {draft.body.length} chars
+              </span>
+              <Button
+                type="primary"
+                onClick={async () => {
+                  await flushSave(draft);
+                  onClose();
+                }}
+              >
+                Done
+              </Button>
+            </div>
           </div>
         )
       }

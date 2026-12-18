@@ -249,7 +249,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (!alarm.name.startsWith('reminder:')) return;
   const noteId = alarm.name.slice('reminder:'.length);
   const note = await NotesRepo.getById(noteId);
-  if (!note || note.archived) return;
+  if (!note || note.archived || note.deletedAt != null) return;
   showNotification(`note:${note.id}`, `⏰ StickyDiary Reminder`, note.title || 'Untitled Note');
 });
 

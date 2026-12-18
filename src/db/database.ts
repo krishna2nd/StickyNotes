@@ -43,6 +43,26 @@ export class StickyDiaryDatabase extends Dexie {
             }
           });
       });
+
+    this.version(3)
+      .stores({
+        notes:
+          'id, groupId, importanceId, type, contentType, pinned, archived, deletedAt, updatedAt, *tags, url',
+        groups: 'id, order, updatedAt',
+        importanceLevels: 'id, rank',
+        attachments: 'id, noteId, createdAt',
+        settings: 'id',
+      })
+      .upgrade((tx) => {
+        return tx
+          .table<Note, string>('notes')
+          .toCollection()
+          .modify((note) => {
+            if (note.deletedAt === undefined) {
+              note.deletedAt = null;
+            }
+          });
+      });
   }
 }
 

@@ -23,6 +23,7 @@ export interface Note {
   articleHtml?: string;
   mediaUrls?: string[];
   reminderAt: number | null;
+  deletedAt: number | null;
   order: number;
   createdAt: number;
   updatedAt: number;
@@ -99,6 +100,13 @@ export interface AppSettings {
   showSearchBar: boolean;
   showTabsBar: boolean;
   showFilterBar: boolean;
+  googleDriveConnected: boolean;
+  googleDriveEmail: string | null;
+  googleDriveAutoDailyBackup: boolean;
+  googleDriveBackupFileName: string;
+  googleDriveBackupFileId: string | null;
+  lastDriveBackupDate: string | null;
+  lastDriveBackupAt: number | null;
   seeded: boolean;
 }
 
@@ -125,7 +133,7 @@ export interface StickyDiaryBackup {
 
 export type ImportConflictStrategy = 'skip-existing' | 'overwrite-newer' | 'replace-all';
 
-export type FixedTabKey = 'all' | 'inbox' | 'read-later' | 'clips' | 'archive';
+export type FixedTabKey = 'all' | 'inbox' | 'read-later' | 'clips' | 'archive' | 'bin';
 
 export interface TriageDecisionResult {
   noteId: string;

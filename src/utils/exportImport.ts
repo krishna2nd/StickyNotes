@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { z } from 'zod';
 import type { StickyDiaryDatabase } from '../db/database';
 import { DEFAULT_IMPORTANCE_LEVELS, DEFAULT_SETTINGS } from '../db/seed';
@@ -45,6 +46,7 @@ const NoteSchema = z.object({
   articleHtml: z.string().optional(),
   mediaUrls: z.array(z.string()).optional(),
   reminderAt: z.number().nullable(),
+  deletedAt: z.number().nullable().optional().default(null),
   order: z.number(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -319,3 +321,84 @@ export async function importStickyDiaryBackup(
 
   return { notesImported, groupsImported };
 }
+
+export async function createStickyDiaryZipBlob(
+  database: StickyDiaryDatabase,
+  options: ExportScopeOptions = { scope: 'all' },
+): Promise<{ blob: Blob; backup: StickyDiaryBackup }> {
+  const backup = await exportStickyDiaryBackup(database, options);
+  const zip = new JSZip();
+  zip.file('stickydiary-backup.json', JSON.stringify(backup, null, 2));
+  zip.file(
+    'backup-info.json',
+    JSON.stringify(
+      {
+        app: 'StickyDiary',
+        exportedAt: backup.exportedAt,
+        noteCount: backup.notes.length,
+        groupCount: backup.groups.length,
+        attachmentCount: backup.attachments?.length ?? 0,
+      },
+      null,
+      2,
+    ),
+  );
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+  return { blob, backup };
+}
+
+export async function parseZipOrJsonBackup(input: Blob | File | string): Promise<BackupParseResult> {
+  if (typeof input === 'string') {
+    return parseAndValidateBackup(input);
+  }
+
+  const name = 'name' in input && typeof input.name === 'string' ? input.name.toLowerCase() : '';
+  const isZipType =
+    name.endsWith('.zip') ||
+    input.type === 'application/zip' ||
+    input.type === 'application/x-zip-compressed';
+
+  if (isZipType) {
+    try {
+      const buffer = await input.arrayBuffer();
+      const zip = await JSZip.loadAsync(buffer);
+      const primaryEntry =
+        zip.file('stickydiary-backup.json') ??
+        Object.values(zip.files).find(
+          (f) => !f.dir && f.name.endsWith('.json') && !f.name.endsWith('backup-info.json'),
+        );
+      if (!primaryEntry) {
+        return { ok: false, error: 'Zip archive does not contain a StickyDiary backup JSON file.' };
+      }
+      const jsonText = await primaryEntry.async('string');
+      return parseAndValidateBackup(jsonText);
+    } catch {
+      return { ok: false, error: 'Could not read or decompress the selected .zip backup file.' };
+    }
+  }
+
+  try {
+    const text = await input.text();
+    // If someone uploaded a zip with wrong extension/mime, check PK magic header
+    if (text.startsWith('PK')) {
+      const buffer = await input.arrayBuffer();
+      const zip = await JSZip.loadAsync(buffer);
+      const entry =
+        zip.file('stickydiary-backup.json') ??
+        Object.values(zip.files).find(
+          (f) => !f.dir && f.name.endsWith('.json') && !f.name.endsWith('backup-info.json'),
+        );
+      if (entry) {
+        return parseAndValidateBackup(await entry.async('string'));
+      }
+    }
+    return parseAndValidateBackup(text);
+  } catch {
+    return { ok: false, error: 'Could not read the selected backup file.' };
+  }
+}
+

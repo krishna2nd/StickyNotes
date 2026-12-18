@@ -8,6 +8,7 @@ export interface NoteFilterCriteria {
   type: NoteType | null;
   dateRange: [number, number] | null;
   readLaterFilter: 'all' | 'unread' | 'read' | 'favourite';
+  quickFilter?: 'all' | 'pinned' | 'favourite' | 'reminders';
 }
 
 export interface DiaryBucket {
@@ -35,27 +36,48 @@ export function matchesSearchQuery(note: Note, query: string): boolean {
 }
 
 export function filterNotes(notes: Note[], criteria: NoteFilterCriteria): Note[] {
-  const { activeTab, searchQuery, importanceId, tag, type, dateRange, readLaterFilter } = criteria;
+  const {
+    activeTab,
+    searchQuery,
+    importanceId,
+    tag,
+    type,
+    dateRange,
+    readLaterFilter,
+    quickFilter = 'all',
+  } = criteria;
 
   return notes.filter((note) => {
-    if (activeTab === 'archive') {
-      if (!note.archived) return false;
-    } else {
-      if (note.archived) return false;
+    const isBinned = note.deletedAt != null;
 
-      if (activeTab === 'inbox') {
-        if (note.groupId !== null || note.type === 'link') return false;
-      } else if (activeTab === 'read-later') {
-        if (note.type !== 'link') return false;
-        if (readLaterFilter === 'unread' && note.read) return false;
-        if (readLaterFilter === 'read' && !note.read) return false;
-        if (readLaterFilter === 'favourite' && !note.favourite) return false;
-      } else if (activeTab === 'clips') {
-        if (note.type !== 'clip') return false;
-      } else if (activeTab !== 'all') {
-        if (note.groupId !== activeTab) return false;
+    if (activeTab === 'bin') {
+      if (!isBinned) return false;
+    } else {
+      if (isBinned) return false;
+
+      if (activeTab === 'archive') {
+        if (!note.archived) return false;
+      } else {
+        if (note.archived) return false;
+
+        if (activeTab === 'inbox') {
+          if (note.groupId !== null || note.type === 'link') return false;
+        } else if (activeTab === 'read-later') {
+          if (note.type !== 'link') return false;
+          if (readLaterFilter === 'unread' && note.read) return false;
+          if (readLaterFilter === 'read' && !note.read) return false;
+          if (readLaterFilter === 'favourite' && !note.favourite) return false;
+        } else if (activeTab === 'clips') {
+          if (note.type !== 'clip') return false;
+        } else if (activeTab !== 'all') {
+          if (note.groupId !== activeTab) return false;
+        }
       }
     }
+
+    if (quickFilter === 'pinned' && !note.pinned) return false;
+    if (quickFilter === 'favourite' && !note.favourite) return false;
+    if (quickFilter === 'reminders' && !note.reminderAt) return false;
 
     if (importanceId && note.importanceId !== importanceId) return false;
     if (tag && !note.tags.includes(tag)) return false;
@@ -167,12 +189,17 @@ export function getTabNoteCounts(notes: Note[], groupIds: string[]): Record<stri
     'read-later': 0,
     clips: 0,
     archive: 0,
+    bin: 0,
   };
   for (const id of groupIds) {
     counts[id] = 0;
   }
 
   for (const note of notes) {
+    if (note.deletedAt != null) {
+      counts.bin += 1;
+      continue;
+    }
     if (note.archived) {
       counts.archive += 1;
       continue;
@@ -192,4 +219,52 @@ export function getTabNoteCounts(notes: Note[], groupIds: string[]): Record<stri
   }
 
   return counts;
+}
+
+export function getChecklistProgress(body: string): { total: number; done: number } {
+  if (!body) return { total: 0, done: 0 };
+  const matches = body.match(/- \[([ xX])\]/g);
+  if (!matches) return { total: 0, done: 0 };
+  let done = 0;
+  for (const m of matches) {
+    if (m[3]?.toLowerCase() === 'x') {
+      done += 1;
+    }
+  }
+  return { total: matches.length, done };
+}
+
+export function getLocalDateKey(ts: number): string {
+  const d = new Date(ts);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function calculateDiaryStreak(notes: Note[], nowMs = Date.now()): number {
+  const activeDays = new Set<string>();
+  for (const n of notes) {
+    if (n.deletedAt == null) {
+      activeDays.add(getLocalDateKey(n.createdAt));
+      activeDays.add(getLocalDateKey(n.updatedAt));
+    }
+  }
+  if (activeDays.size === 0) return 0;
+
+  let streak = 0;
+  const cursor = new Date(nowMs);
+  cursor.setHours(12, 0, 0, 0);
+
+  // If no note today yet, check starting from yesterday so active streaks don't vanish before first edit
+  if (!activeDays.has(getLocalDateKey(cursor.getTime()))) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  while (activeDays.has(getLocalDateKey(cursor.getTime()))) {
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  return streak;
 }

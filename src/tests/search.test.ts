@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_IMPORTANCE_LEVELS } from '../db/seed';
 import type { Note } from '../types/models';
+import { shouldRunDailyBackup } from '../services/googleDriveBackup';
 import { getNoteCardPalette } from '../utils/color';
 import { estimateReadingTimeMin, findDuplicateUrlNote, normalizeUrl } from '../utils/reading';
-import { filterNotes, getHighlightSegments, groupNotesForDiary, sortNotes } from '../utils/search';
+import {
+  calculateDiaryStreak,
+  filterNotes,
+  getChecklistProgress,
+  getHighlightSegments,
+  getLocalDateKey,
+  getTabNoteCounts,
+  groupNotesForDiary,
+  sortNotes,
+} from '../utils/search';
 
 const makeNote = (overrides: Partial<Note>): Note => ({
   id: 'n1',
@@ -23,6 +33,7 @@ const makeNote = (overrides: Partial<Note>): Note => ({
   excerpt: '',
   readingTimeMin: 0,
   reminderAt: null,
+  deletedAt: null,
   order: 0,
   createdAt: 1000,
   updatedAt: 1000,
@@ -104,5 +115,76 @@ describe('Search, Sorting, Diary & Color Utilities', () => {
     const darkPalette = getNoteCardPalette('#fadb14', true, 0.2);
     expect(darkPalette.text).toBe('#eceff4');
     expect(darkPalette.background).not.toBe('#fadb14');
+  });
+
+  it('isolates binned notes into Bin tab and calculates counts accurately', () => {
+    const notes = [
+      makeNote({ id: 'active-1', groupId: 'g1' }),
+      makeNote({ id: 'binned-1', groupId: 'g1', deletedAt: 5000 }),
+    ];
+
+    const counts = getTabNoteCounts(notes, ['g1']);
+    expect(counts.all).toBe(1);
+    expect(counts.g1).toBe(1);
+    expect(counts.bin).toBe(1);
+
+    const allTab = filterNotes(notes, {
+      activeTab: 'all',
+      searchQuery: '',
+      importanceId: null,
+      tag: null,
+      type: null,
+      dateRange: null,
+      readLaterFilter: 'all',
+    });
+    expect(allTab.map((n) => n.id)).toEqual(['active-1']);
+
+    const binTab = filterNotes(notes, {
+      activeTab: 'bin',
+      searchQuery: '',
+      importanceId: null,
+      tag: null,
+      type: null,
+      dateRange: null,
+      readLaterFilter: 'all',
+    });
+    expect(binTab.map((n) => n.id)).toEqual(['binned-1']);
+  });
+
+  it('computes checklist progress, diary streak, and daily Drive backup schedule', () => {
+    expect(getChecklistProgress('- [x] Done\n- [ ] Todo\n- [X] Done 2')).toEqual({
+      total: 3,
+      done: 2,
+    });
+
+    const todayNoon = new Date(2026, 11, 18, 12, 0, 0).getTime();
+    const yesterdayNoon = todayNoon - 86_400_000;
+    const notes = [
+      makeNote({ id: 'd1', createdAt: todayNoon, updatedAt: todayNoon }),
+      makeNote({ id: 'd2', createdAt: yesterdayNoon, updatedAt: yesterdayNoon }),
+    ];
+    expect(calculateDiaryStreak(notes, todayNoon)).toBe(2);
+
+    const todayKey = getLocalDateKey(todayNoon);
+    expect(
+      shouldRunDailyBackup(
+        {
+          googleDriveConnected: true,
+          googleDriveAutoDailyBackup: true,
+          lastDriveBackupDate: null,
+        },
+        todayNoon,
+      ),
+    ).toBe(true);
+    expect(
+      shouldRunDailyBackup(
+        {
+          googleDriveConnected: true,
+          googleDriveAutoDailyBackup: true,
+          lastDriveBackupDate: todayKey,
+        },
+        todayNoon,
+      ),
+    ).toBe(false);
   });
 });

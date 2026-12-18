@@ -62,6 +62,7 @@ export class NotesRepository {
       articleHtml: input.articleHtml,
       mediaUrls: input.mediaUrls,
       reminderAt: input.reminderAt ?? null,
+      deletedAt: input.deletedAt ?? null,
       order: input.order ?? count,
       createdAt: now,
       updatedAt: now,
@@ -82,6 +83,45 @@ export class NotesRepository {
     };
     await this.database.notes.put(updated);
     return updated;
+  }
+
+  async moveToBin(id: string): Promise<Note | undefined> {
+    return this.update(id, {
+      deletedAt: Date.now(),
+      pinned: false,
+    });
+  }
+
+  async restoreFromBin(id: string): Promise<Note | undefined> {
+    return this.update(id, {
+      deletedAt: null,
+    });
+  }
+
+  async restoreAllFromBin(): Promise<number> {
+    const all = await this.database.notes.toArray();
+    const binned = all.filter((n) => n.deletedAt != null);
+    if (binned.length === 0) return 0;
+    const now = Date.now();
+    await this.database.transaction('rw', this.database.notes, async () => {
+      for (const note of binned) {
+        await this.database.notes.update(note.id, { deletedAt: null, updatedAt: now });
+      }
+    });
+    return binned.length;
+  }
+
+  async emptyBin(): Promise<number> {
+    const all = await this.database.notes.toArray();
+    const binned = all.filter((n) => n.deletedAt != null);
+    if (binned.length === 0) return 0;
+    await this.database.transaction('rw', [this.database.notes, this.database.attachments], async () => {
+      for (const note of binned) {
+        await this.database.attachments.where('noteId').equals(note.id).delete();
+        await this.database.notes.delete(note.id);
+      }
+    });
+    return binned.length;
   }
 
   async remove(id: string): Promise<void> {
@@ -149,18 +189,17 @@ export class GroupsRepository {
       'rw',
       [this.database.groups, this.database.notes, this.database.attachments],
       async () => {
+        const now = Date.now();
         if (strategy === 'delete-notes') {
-          const notesInGroup = await this.database.notes.where('groupId').equals(id).toArray();
-          const noteIds = notesInGroup.map((n) => n.id);
-          for (const noteId of noteIds) {
-            await this.database.attachments.where('noteId').equals(noteId).delete();
-          }
-          await this.database.notes.where('groupId').equals(id).delete();
+          await this.database.notes
+            .where('groupId')
+            .equals(id)
+            .modify({ groupId: null, deletedAt: now, pinned: false, updatedAt: now });
         } else {
           await this.database.notes
             .where('groupId')
             .equals(id)
-            .modify({ groupId: null, updatedAt: Date.now() });
+            .modify({ groupId: null, updatedAt: now });
         }
         await this.database.groups.delete(id);
       },

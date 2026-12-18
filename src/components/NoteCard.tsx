@@ -7,7 +7,7 @@ import { getContentPlugin } from '../plugins/contentTypes';
 import type { Group, ImportanceLevel, Note } from '../types/models';
 import { getNoteCardPalette } from '../utils/color';
 import { extractDomain } from '../utils/reading';
-import { getHighlightSegments } from '../utils/search';
+import { getChecklistProgress, getHighlightSegments } from '../utils/search';
 
 interface NoteCardProps {
   note: Note;
@@ -19,6 +19,7 @@ interface NoteCardProps {
   tintStrength: number;
   handwriting: boolean;
   draggable: boolean;
+  isOverlay?: boolean;
   selectionMode: boolean;
   selected: boolean;
   onToggleSelect: (id: string) => void;
@@ -28,7 +29,10 @@ interface NoteCardProps {
   onToggleFavourite: (note: Note) => void;
   onToggleRead: (note: Note) => void;
   onToggleArchive: (note: Note) => void;
-  onDelete: (id: string) => void;
+  onDuplicate: (note: Note) => void;
+  onMoveToBin: (id: string) => void;
+  onRestoreFromBin: (id: string) => void;
+  onPermanentDelete: (id: string) => void;
   onChangeGroup: (noteId: string, groupId: string | null) => void;
   onSelectTag: (tag: string) => void;
   onToggleChecklist: (note: Note, checkboxIndex: number) => void;
@@ -64,6 +68,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
   tintStrength,
   handwriting,
   draggable,
+  isOverlay = false,
   selectionMode,
   selected,
   onToggleSelect,
@@ -73,7 +78,10 @@ export const NoteCard: React.FC<NoteCardProps> = ({
   onToggleFavourite,
   onToggleRead,
   onToggleArchive,
-  onDelete,
+  onDuplicate,
+  onMoveToBin,
+  onRestoreFromBin,
+  onPermanentDelete,
   onChangeGroup,
   onSelectTag,
   onToggleChecklist,
@@ -87,7 +95,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: note.id, disabled: !draggable });
+  } = useSortable({ id: note.id, disabled: !draggable || isOverlay });
 
   useEffect(() => {
     let active = true;
@@ -119,6 +127,8 @@ export const NoteCard: React.FC<NoteCardProps> = ({
 
   const plugin = useMemo(() => getContentPlugin(note.contentType), [note.contentType]);
   const DisplayComponent = plugin.DisplayComponent;
+  const checklistProgress = useMemo(() => getChecklistProgress(note.body), [note.body]);
+  const isBinned = note.deletedAt != null;
 
   const groupMenuItems = useMemo(
     () => [
@@ -153,11 +163,11 @@ export const NoteCard: React.FC<NoteCardProps> = ({
 
   return (
     <article
-      ref={setNodeRef}
+      ref={isOverlay ? undefined : setNodeRef}
       style={{
-        transform: CSS.Transform.toString(transform),
-        transition,
-        opacity: isDragging ? 0.65 : 1,
+        transform: isOverlay ? undefined : CSS.Transform.toString(transform),
+        transition: isOverlay ? undefined : transition,
+        opacity: isDragging && !isOverlay ? 0.35 : isBinned ? 0.88 : 1,
         backgroundColor: palette.background,
         borderColor: selected ? '#1677ff' : palette.border,
         color: palette.text,
@@ -166,7 +176,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
       } as React.CSSProperties}
       className={`sticky-note-card rounded-lg border flex flex-col justify-between p-4 min-h-[240px] max-h-[380px] ${
         handwriting ? 'sticky-note-handwriting' : ''
-      } ${selected ? 'ring-2 ring-blue-500' : ''}`}
+      } ${selected ? 'ring-2 ring-blue-500' : ''} ${isOverlay ? 'shadow-2xl scale-[1.02]' : ''}`}
       data-testid={`note-card-${note.id}`}
     >
       <div className="sticky-note-fold" aria-hidden="true" />
@@ -184,28 +194,30 @@ export const NoteCard: React.FC<NoteCardProps> = ({
               />
             )}
             {draggable && (
-              <button
-                type="button"
-                {...attributes}
-                {...listeners}
-                className="cursor-grab active:cursor-grabbing bg-transparent border-0 p-0 text-xs opacity-60 hover:opacity-100 mt-0.5"
-                aria-label={`Drag to reorder ${note.title || 'Untitled'}`}
-                onClick={(e) => e.stopPropagation()}
-              >
-                ⋮⋮
-              </button>
+              <Tooltip title="Drag to reorder note">
+                <button
+                  type="button"
+                  {...attributes}
+                  {...listeners}
+                  className="cursor-grab active:cursor-grabbing bg-transparent border-0 px-1 py-0.5 text-sm leading-none opacity-60 hover:opacity-100 mt-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10"
+                  aria-label={`Drag to reorder ${note.title || 'Untitled'}`}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  ⋮⋮
+                </button>
+              </Tooltip>
             )}
             <button
               type="button"
               onClick={() => onOpenEditor(note)}
               className="text-left bg-transparent border-0 p-0 text-inherit cursor-pointer font-semibold text-base leading-snug break-words flex-1 hover:underline"
             >
-              {note.pinned && <span className="mr-1" aria-label="Pinned">📌</span>}
+              {note.pinned && !isBinned && <span className="mr-1" aria-label="Pinned">📌</span>}
               <HighlightText text={note.title || 'Untitled Note'} query={searchQuery} />
             </button>
           </div>
 
-          <Dropdown menu={{ items: groupMenuItems }} trigger={['click']}>
+          <Dropdown menu={{ items: groupMenuItems }} trigger={['click']} disabled={isBinned}>
             <Tooltip title={group ? `Group: ${group.name} (click to change)` : 'Inbox (click to assign group)'}>
               <button
                 type="button"
@@ -302,7 +314,20 @@ export const NoteCard: React.FC<NoteCardProps> = ({
             <span>{importance.label}</span>
           </span>
           <span aria-hidden="true">·</span>
-          <span className="tabular-nums">{new Date(note.updatedAt).toLocaleDateString()}</span>
+          <span className="tabular-nums">
+            {isBinned && note.deletedAt
+              ? `Binned ${new Date(note.deletedAt).toLocaleDateString()}`
+              : new Date(note.updatedAt).toLocaleDateString()}
+          </span>
+          {checklistProgress.total > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums font-medium">
+                {checklistProgress.done === checklistProgress.total ? '🎉' : '✅'}{' '}
+                {checklistProgress.done}/{checklistProgress.total}
+              </span>
+            </>
+          )}
           {note.contentType !== 'markdown' && (
             <>
               <span aria-hidden="true">·</span>
@@ -326,121 +351,166 @@ export const NoteCard: React.FC<NoteCardProps> = ({
           ))}
         </div>
 
-        {note.reminderAt && (
+        {note.reminderAt && !isBinned && (
           <div className="text-xs mb-1.5 tabular-nums" style={{ color: palette.mutedText }}>
             ⏰ {new Date(note.reminderAt).toLocaleString()}
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-1">
-          <div className="flex items-center gap-1 flex-wrap">
-            <Tooltip title={note.pinned ? 'Unpin note' : 'Pin note'}>
+        {isBinned ? (
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <Button
+              size="small"
+              type="primary"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRestoreFromBin(note.id);
+              }}
+              aria-label={`Restore ${note.title || 'Untitled Note'} from Bin`}
+            >
+              ♻️ Restore
+            </Button>
+
+            <Popconfirm
+              title="Permanently delete this note?"
+              description="This permanently deletes the note and its attachments."
+              okText="Delete forever"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => onPermanentDelete(note.id)}
+            >
               <Button
                 size="small"
-                type="text"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onTogglePin(note);
-                }}
-                aria-label={note.pinned ? `Unpin ${note.title}` : `Pin ${note.title}`}
+                danger
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`Permanently delete ${note.title || 'Untitled Note'}`}
               >
-                <span style={{ opacity: note.pinned ? 1 : 0.45 }}>📌</span>
+                🗑️ Delete Forever
               </Button>
-            </Tooltip>
-
-            <Tooltip title={note.favourite ? 'Remove favourite' : 'Favourite'}>
-              <Button
-                size="small"
-                type="text"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleFavourite(note);
-                }}
-                aria-label={note.favourite ? `Unfavourite ${note.title}` : `Favourite ${note.title}`}
-              >
-                <span style={{ opacity: note.favourite ? 1 : 0.45 }}>⭐</span>
-              </Button>
-            </Tooltip>
-
-            {note.type === 'link' && (
-              <Tooltip title={note.read ? 'Mark as unread' : 'Mark as read'}>
+            </Popconfirm>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-0.5 flex-wrap">
+              <Tooltip title={note.pinned ? 'Unpin note' : 'Pin note'}>
                 <Button
                   size="small"
                   type="text"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onToggleRead(note);
+                    onTogglePin(note);
                   }}
-                  aria-label={note.read ? `Mark ${note.title} unread` : `Mark ${note.title} read`}
+                  aria-label={note.pinned ? `Unpin ${note.title}` : `Pin ${note.title}`}
                 >
-                  <span style={{ opacity: note.read ? 1 : 0.45 }}>✅</span>
+                  <span style={{ opacity: note.pinned ? 1 : 0.45 }}>📌</span>
                 </Button>
               </Tooltip>
-            )}
 
-            {(note.articleHtml || note.type === 'link' || note.type === 'clip') && (
-              <Tooltip title="Open offline Reader View">
+              <Tooltip title={note.favourite ? 'Remove favourite' : 'Favourite'}>
                 <Button
                   size="small"
                   type="text"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onOpenReader(note);
+                    onToggleFavourite(note);
                   }}
-                  aria-label={`Open reader view for ${note.title}`}
+                  aria-label={note.favourite ? `Unfavourite ${note.title}` : `Favourite ${note.title}`}
                 >
-                  📖
+                  <span style={{ opacity: note.favourite ? 1 : 0.45 }}>⭐</span>
                 </Button>
               </Tooltip>
-            )}
 
-            <Tooltip title={note.archived ? 'Unarchive note' : 'Archive note'}>
+              {note.type === 'link' && (
+                <Tooltip title={note.read ? 'Mark as unread' : 'Mark as read'}>
+                  <Button
+                    size="small"
+                    type="text"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleRead(note);
+                    }}
+                    aria-label={note.read ? `Mark ${note.title} unread` : `Mark ${note.title} read`}
+                  >
+                    <span style={{ opacity: note.read ? 1 : 0.45 }}>✅</span>
+                  </Button>
+                </Tooltip>
+              )}
+
+              {(note.articleHtml || note.type === 'link' || note.type === 'clip') && (
+                <Tooltip title="Open offline Reader View">
+                  <Button
+                    size="small"
+                    type="text"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenReader(note);
+                    }}
+                    aria-label={`Open reader view for ${note.title}`}
+                  >
+                    📖
+                  </Button>
+                </Tooltip>
+              )}
+
+              <Tooltip title={note.archived ? 'Unarchive note' : 'Archive note'}>
+                <Button
+                  size="small"
+                  type="text"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleArchive(note);
+                  }}
+                  aria-label={note.archived ? `Unarchive ${note.title}` : `Archive ${note.title}`}
+                >
+                  🗄️
+                </Button>
+              </Tooltip>
+
+              <Tooltip title="Duplicate note">
+                <Button
+                  size="small"
+                  type="text"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDuplicate(note);
+                  }}
+                  aria-label={`Duplicate ${note.title || 'Untitled Note'}`}
+                >
+                  📄
+                </Button>
+              </Tooltip>
+
+              <Tooltip title="Edit note">
+                <Button
+                  size="small"
+                  type="text"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenEditor(note);
+                  }}
+                  aria-label={`Edit ${note.title || 'Untitled Note'}`}
+                >
+                  ✏️
+                </Button>
+              </Tooltip>
+            </div>
+
+            <Tooltip title="Move to Recycle Bin">
               <Button
                 size="small"
                 type="text"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onToggleArchive(note);
+                  onMoveToBin(note.id);
                 }}
-                aria-label={note.archived ? `Unarchive ${note.title}` : `Archive ${note.title}`}
+                aria-label={`Move ${note.title || 'Untitled Note'} to Bin`}
               >
-                🗄️
-              </Button>
-            </Tooltip>
-
-            <Tooltip title="Edit note">
-              <Button
-                size="small"
-                type="text"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenEditor(note);
-                }}
-                aria-label={`Edit ${note.title || 'Untitled Note'}`}
-              >
-                ✏️
+                🗑️
               </Button>
             </Tooltip>
           </div>
-
-          <Popconfirm
-            title="Delete this note?"
-            description="This permanently removes the note and its attachments."
-            okText="Delete"
-            okButtonProps={{ danger: true }}
-            onConfirm={() => onDelete(note.id)}
-          >
-            <Button
-              size="small"
-              type="text"
-              onClick={(e) => e.stopPropagation()}
-              aria-label={`Delete ${note.title || 'Untitled Note'}`}
-            >
-              🗑️
-            </Button>
-          </Popconfirm>
-        </div>
+        )}
       </div>
     </article>
   );
 };
+

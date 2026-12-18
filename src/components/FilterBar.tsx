@@ -23,6 +23,9 @@ interface FilterBarProps {
   onHandwritingChange: (checked: boolean) => void;
   readLaterFilter: 'all' | 'unread' | 'read' | 'favourite';
   onReadLaterFilterChange: (f: 'all' | 'unread' | 'read' | 'favourite') => void;
+  quickFilter: 'all' | 'pinned' | 'favourite' | 'reminders';
+  onQuickFilterChange: (f: 'all' | 'pinned' | 'favourite' | 'reminders') => void;
+  diaryStreak: number;
   selectedNoteIds: string[];
   selectionMode: boolean;
   onToggleSelectionMode: () => void;
@@ -50,6 +53,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onHandwritingChange,
   readLaterFilter,
   onReadLaterFilterChange,
+  quickFilter,
+  onQuickFilterChange,
+  diaryStreak,
   selectedNoteIds,
   selectionMode,
   onToggleSelectionMode,
@@ -117,9 +123,23 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             { value: 'updatedAt', label: '↕ Last edited' },
             { value: 'createdAt', label: '🕒 Created date' },
             { value: 'importance', label: '🔴 Importance' },
-            { value: 'manual', label: '✋ Manual drag' },
+            { value: 'manual', label: '✋ Custom drag order' },
           ]}
           aria-label="Sort notes"
+        />
+
+        <Segmented
+          size="small"
+          value={quickFilter}
+          onChange={(val) =>
+            onQuickFilterChange(val as 'all' | 'pinned' | 'favourite' | 'reminders')
+          }
+          options={[
+            { label: 'All', value: 'all' },
+            { label: '📌 Pinned', value: 'pinned' },
+            { label: '⭐ Starred', value: 'favourite' },
+            { label: '⏰ Reminders', value: 'reminders' },
+          ]}
         />
 
         {activeTab === 'read-later' && (
@@ -145,6 +165,15 @@ export const FilterBar: React.FC<FilterBarProps> = ({
       </Space>
 
       <Space size="middle" wrap>
+        {diaryStreak > 0 && (
+          <span
+            className="text-xs font-medium px-2 py-0.5 rounded border border-amber-500/35 bg-amber-500/10 tabular-nums whitespace-nowrap"
+            title="Consecutive days with diary or note activity"
+          >
+            🔥 {diaryStreak}d streak
+          </span>
+        )}
+
         <div className="flex items-center gap-2">
           <Switch
             size="small"
@@ -187,3 +216,4 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     </div>
   );
 };
+

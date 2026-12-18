@@ -6,17 +6,29 @@ import {
   Divider,
   Drawer,
   Input,
+  Popconfirm,
   Radio,
   Select,
   Slider,
-  Space,
   Switch,
   message,
 } from 'antd';
+import { db } from '../db/database';
 import { ImportanceRepo, SettingsRepo } from '../db/repositories';
+import {
+  connectGoogleDrive,
+  deleteDriveBackupFile,
+  disconnectGoogleDrive,
+  downloadDriveBackupZip,
+  findDriveBackupFile,
+  getAccessToken,
+  runGoogleDriveBackup,
+} from '../services/googleDriveBackup';
 import { useStickyTheme } from '../state/ThemeContext';
 import type { AppFontFamily, CustomTheme, Group, ImportanceLevel, ThemeMode } from '../types/models';
 import { getDashboardUrl, isExtensionContext, syncStartupSettingsToExtensionStorage } from '../utils/chromeApi';
+import { importStickyDiaryBackup, parseZipOrJsonBackup } from '../utils/exportImport';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -47,12 +59,120 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [newText, setNewText] = useState('#edf0f5');
   const [newBorder, setNewBorder] = useState('#242938');
   const [newNoteTint, setNewNoteTint] = useState(0.22);
+  const [driveBusy, setDriveBusy] = useState(false);
 
   const dashboardUrl = getDashboardUrl();
 
   const updateSettings = async (patch: Parameters<typeof SettingsRepo.update>[0]) => {
     const updated = await SettingsRepo.update(patch);
     await syncStartupSettingsToExtensionStorage(updated);
+  };
+
+  const ensureDriveToken = async (): Promise<string> => {
+    const existing = getAccessToken();
+    if (existing) return existing;
+    const res = await connectGoogleDrive();
+    return res.accessToken;
+  };
+
+  const handleConnectDrive = async () => {
+    setDriveBusy(true);
+    try {
+      const { user, accessToken } = await connectGoogleDrive();
+      const uploaded = await runGoogleDriveBackup(db, { ...settings, googleDriveConnected: true }, accessToken);
+      msgApi.success(
+        `Connected ${user.email ?? 'Google Drive'} and synced ${uploaded.name}.`,
+      );
+    } catch (err) {
+      msgApi.error(
+        err instanceof Error
+          ? err.message
+          : 'Could not connect Google Drive. Please allow pop-ups and try again.',
+      );
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleDriveBackupNow = async () => {
+    setDriveBusy(true);
+    try {
+      const token = await ensureDriveToken();
+      const uploaded = await runGoogleDriveBackup(db, settings, token);
+      msgApi.success(`Updated ${uploaded.name} on Google Drive (single file, no duplicates).`);
+    } catch (err) {
+      msgApi.error(err instanceof Error ? err.message : 'Google Drive backup failed.');
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleRestoreFromDrive = async () => {
+    setDriveBusy(true);
+    try {
+      const token = await ensureDriveToken();
+      const file = await findDriveBackupFile(
+        token,
+        settings.googleDriveBackupFileName,
+        settings.googleDriveBackupFileId,
+      );
+      if (!file) {
+        msgApi.warning(`No "${settings.googleDriveBackupFileName}" backup found in Google Drive yet.`);
+        return;
+      }
+      const blob = await downloadDriveBackupZip(token, file.id);
+      const parsed = await parseZipOrJsonBackup(blob);
+      if (!parsed.ok) {
+        msgApi.error(parsed.error);
+        return;
+      }
+      const outcome = await importStickyDiaryBackup(db, parsed.data, 'overwrite-newer');
+      await updateSettings({ googleDriveBackupFileId: file.id });
+      msgApi.success(
+        `Restored from Google Drive: ${outcome.notesImported} notes and ${outcome.groupsImported} groups.`,
+      );
+    } catch (err) {
+      msgApi.error(err instanceof Error ? err.message : 'Failed to restore from Google Drive.');
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleDeleteDriveBackup = async () => {
+    setDriveBusy(true);
+    try {
+      const token = await ensureDriveToken();
+      const file = await findDriveBackupFile(
+        token,
+        settings.googleDriveBackupFileName,
+        settings.googleDriveBackupFileId,
+      );
+      if (!file) {
+        await updateSettings({
+          googleDriveBackupFileId: null,
+          lastDriveBackupDate: null,
+          lastDriveBackupAt: null,
+        });
+        msgApi.info('No remote backup file found in Google Drive.');
+        return;
+      }
+      await deleteDriveBackupFile(token, file.id);
+      msgApi.success(`Deleted ${file.name} from Google Drive.`);
+    } catch (err) {
+      msgApi.error(err instanceof Error ? err.message : 'Failed to delete remote Drive backup.');
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleDisconnectDrive = async () => {
+    setDriveBusy(true);
+    try {
+      await disconnectGoogleDrive();
+      msgApi.info('Disconnected Google Drive.');
+    } finally {
+      setDriveBusy(false);
+    }
   };
 
   const handleCopyDashboardUrl = async () => {
@@ -99,6 +219,101 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     >
       {contextHolder}
       <div className="space-y-6 pb-8">
+        {/* Google Drive Daily Zipped Backup */}
+        <section
+          className="p-3.5 rounded-lg border space-y-3"
+          style={{ borderColor: resolved.borderColor }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold m-0">☁️ Google Drive Daily Zipped Backup</h3>
+            <span className="text-xs opacity-75">
+              {settings.googleDriveConnected ? '✅ Connected' : 'Not connected'}
+            </span>
+          </div>
+
+          <div className="text-xs opacity-80">
+            Saves a single compressed archive (<code>{settings.googleDriveBackupFileName}</code>) to
+            your Google Drive once per day when StickyDiary first becomes active, updating the same
+            file in-place with zero duplicates.
+          </div>
+
+          {!settings.googleDriveConnected ? (
+            <div className="pt-1">
+              <GoogleSignInButton
+                onClick={() => void handleConnectDrive()}
+                loading={driveBusy}
+                label="Connect Google Drive"
+              />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="text-xs space-y-1 opacity-85">
+                <div>
+                  <strong>Account:</strong> {settings.googleDriveEmail || 'Google Account'}
+                </div>
+                <div>
+                  <strong>Backup file:</strong> <code>{settings.googleDriveBackupFileName}</code>
+                </div>
+                <div>
+                  <strong>Last synced:</strong>{' '}
+                  {settings.lastDriveBackupAt
+                    ? new Date(settings.lastDriveBackupAt).toLocaleString()
+                    : 'Not backed up yet'}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-sm">🗓️ Auto-backup once daily on first activity</span>
+                <Switch
+                  checked={settings.googleDriveAutoDailyBackup}
+                  onChange={(val) => void updateSettings({ googleDriveAutoDailyBackup: val })}
+                  aria-label="Auto backup daily on first activity"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Popconfirm
+                  title={`Update ${settings.googleDriveBackupFileName} on Google Drive?`}
+                  description="Overwrites the single backup zip in Google Drive with your latest notes, Recycle Bin, groups, and settings."
+                  okText="Sync Backup"
+                  onConfirm={() => void handleDriveBackupNow()}
+                >
+                  <Button size="small" type="primary" loading={driveBusy}>
+                    ☁️ Backup Now
+                  </Button>
+                </Popconfirm>
+
+                <Popconfirm
+                  title="Restore from Google Drive backup?"
+                  description="Downloads stickydiary-backup.zip and merges newer notes, groups, and attachments into StickyDiary."
+                  okText="Restore"
+                  onConfirm={() => void handleRestoreFromDrive()}
+                >
+                  <Button size="small" loading={driveBusy}>
+                    📥 Restore from Drive
+                  </Button>
+                </Popconfirm>
+
+                <Popconfirm
+                  title="Delete backup file from Google Drive?"
+                  description={`Removes ${settings.googleDriveBackupFileName} from Google Drive. Your local StickyDiary notes will remain safe.`}
+                  okText="Delete from Drive"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => void handleDeleteDriveBackup()}
+                >
+                  <Button size="small" danger loading={driveBusy}>
+                    🗑️ Delete Remote Zip
+                  </Button>
+                </Popconfirm>
+
+                <Button size="small" onClick={() => void handleDisconnectDrive()} disabled={driveBusy}>
+                  Disconnect
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
+
         {/* Startup & New Tab Behaviour */}
         <section className="space-y-3">
           <h3 className="text-sm font-semibold m-0">🏠 Startup &amp; New Tab Behaviour</h3>
@@ -145,6 +360,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 { value: 'inbox', label: '📥 Inbox' },
                 { value: 'read-later', label: '📖 Read Later' },
                 { value: 'clips', label: '✂️ Clips' },
+                { value: 'bin', label: '🗑️ Bin' },
                 ...groups.map((g) => ({ value: g.id, label: `🔖 ${g.name}` })),
               ]}
             />
@@ -164,6 +380,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 { value: 'read-later', label: '📖 Read Later' },
                 { value: 'clips', label: '✂️ Clips' },
                 { value: 'archive', label: '🗄️ Archive' },
+                { value: 'bin', label: '🗑️ Bin' },
               ]}
             />
           </div>

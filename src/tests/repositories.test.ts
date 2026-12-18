@@ -24,26 +24,48 @@ describe('StickyDiary Repositories', () => {
     settingsRepo = new SettingsRepository(testDb);
   });
 
-  it('creates, updates, and deletes notes', async () => {
+  it('moves notes to Bin, restores them, and clears Bin manually', async () => {
     const created = await notesRepo.create({
       title: 'Test Note',
       body: 'Body content',
       importanceId: 'high',
       tags: ['work'],
+      pinned: true,
     });
     expect(created.id).toBeTruthy();
     expect(created.contentType).toBe('markdown');
+    expect(created.deletedAt).toBeNull();
 
-    const updated = await notesRepo.update(created.id, { pinned: true, title: 'Updated Note' });
-    expect(updated?.pinned).toBe(true);
+    const updated = await notesRepo.update(created.id, { title: 'Updated Note' });
     expect(updated?.title).toBe('Updated Note');
 
-    await notesRepo.remove(created.id);
-    const afterDelete = await notesRepo.getById(created.id);
-    expect(afterDelete).toBeUndefined();
+    const binned = await notesRepo.moveToBin(created.id);
+    expect(binned?.deletedAt).not.toBeNull();
+    expect(binned?.pinned).toBe(false);
+
+    const restored = await notesRepo.restoreFromBin(created.id);
+    expect(restored?.deletedAt).toBeNull();
+
+    await notesRepo.moveToBin(created.id);
+    const emptiedCount = await notesRepo.emptyBin();
+    expect(emptiedCount).toBe(1);
+
+    const afterEmpty = await notesRepo.getById(created.id);
+    expect(afterEmpty).toBeUndefined();
   });
 
-  it('handles group deletion with move-to-inbox and delete-notes strategies', async () => {
+  it('reorders notes cleanly', async () => {
+    const n1 = await notesRepo.create({ title: 'One' });
+    const n2 = await notesRepo.create({ title: 'Two' });
+    const n3 = await notesRepo.create({ title: 'Three' });
+
+    await notesRepo.reorder([n3.id, n1.id, n2.id]);
+    expect((await notesRepo.getById(n3.id))?.order).toBe(0);
+    expect((await notesRepo.getById(n1.id))?.order).toBe(1);
+    expect((await notesRepo.getById(n2.id))?.order).toBe(2);
+  });
+
+  it('handles group deletion with move-to-inbox and move-to-bin strategies', async () => {
     const grpA = await groupsRepo.create('Trading', '#722ed1');
     const grpB = await groupsRepo.create('Temp', '#ff4d4f');
 
@@ -53,10 +75,13 @@ describe('StickyDiary Repositories', () => {
     await groupsRepo.remove(grpA.id, 'move-to-inbox');
     const reloadedA = await notesRepo.getById(noteA.id);
     expect(reloadedA?.groupId).toBeNull();
+    expect(reloadedA?.deletedAt).toBeNull();
 
     await groupsRepo.remove(grpB.id, 'delete-notes');
     const reloadedB = await notesRepo.getById(noteB.id);
-    expect(reloadedB).toBeUndefined();
+    expect(reloadedB).toBeDefined();
+    expect(reloadedB?.deletedAt).not.toBeNull();
+    expect(reloadedB?.groupId).toBeNull();
   });
 
   it('enforces the 5 MB attachment size limit', async () => {

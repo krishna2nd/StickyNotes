@@ -112,6 +112,16 @@ export const BookmarkTabs: React.FC<BookmarkTabsProps> = ({
           </span>
         ),
       },
+      {
+        key: 'bin',
+        label: (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <span aria-hidden="true">🗑️</span>
+            <span>Bin</span>
+            <span className="text-xs opacity-65 tabular-nums">{counts.bin ?? 0}</span>
+          </span>
+        ),
+      },
     ];
 
     return [...fixedBefore, ...groupTabs, ...fixedAfter];

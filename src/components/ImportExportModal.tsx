@@ -3,9 +3,10 @@ import { Alert, Button, Modal, Popconfirm, Radio, Select, Space, Tabs, Upload, m
 import { db } from '../db/database';
 import type { Group, ImportConflictStrategy } from '../types/models';
 import {
+  createStickyDiaryZipBlob,
   exportStickyDiaryBackup,
   importStickyDiaryBackup,
-  parseAndValidateBackup,
+  parseZipOrJsonBackup,
   type BackupParseResult,
 } from '../utils/exportImport';
 
@@ -31,25 +32,38 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   const [strategy, setStrategy] = useState<ImportConflictStrategy>('overwrite-newer');
   const [importing, setImporting] = useState(false);
 
-  const handleDownloadBackup = async () => {
+  const triggerDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadBackup = async (format: 'zip' | 'json') => {
     setExporting(true);
     try {
-      const data = await exportStickyDiaryBackup(db, {
+      const scopeOpts = {
         scope: exportScope,
         groupId: exportScope === 'group' ? exportGroupId : undefined,
         noteIds: exportScope === 'selected' ? selectedNoteIds : undefined,
-      });
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
+      };
       const today = new Date().toISOString().slice(0, 10);
-      a.href = url;
-      a.download = `stickydiary-backup-${today}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      msgApi.success(`Exported ${data.notes.length} notes and ${data.groups.length} groups.`);
+      if (format === 'zip') {
+        const { blob, backup } = await createStickyDiaryZipBlob(db, scopeOpts);
+        triggerDownload(blob, `stickydiary-backup-${today}.zip`);
+        msgApi.success(
+          `Exported zipped backup (${backup.notes.length} notes, ${backup.groups.length} groups).`,
+        );
+      } else {
+        const data = await exportStickyDiaryBackup(db, scopeOpts);
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        triggerDownload(blob, `stickydiary-backup-${today}.json`);
+        msgApi.success(`Exported ${data.notes.length} notes and ${data.groups.length} groups.`);
+      }
     } catch (err) {
       msgApi.error(err instanceof Error ? err.message : 'Export failed.');
     } finally {
@@ -59,8 +73,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
 
   const handleFileUpload = async (file: File) => {
     try {
-      const text = await file.text();
-      const result = parseAndValidateBackup(text);
+      const result = await parseZipOrJsonBackup(file);
       setParseResult(result);
     } catch {
       setParseResult({ ok: false, error: 'Could not read the selected file.' });
@@ -98,12 +111,12 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
         items={[
           {
             key: 'export',
-            label: '📤 Export JSON',
+            label: '📤 Export Backup',
             children: (
               <div className="space-y-4 py-2">
                 <div className="text-sm opacity-80">
-                  Download a versioned StickyDiary JSON backup including notes, groups, importance
-                  levels, settings, and embedded image attachments.
+                  Download a versioned StickyDiary backup (.zip or .json) including notes, Recycle
+                  Bin items, groups, importance levels, settings, and embedded attachments.
                 </div>
 
                 <Radio.Group
@@ -130,9 +143,16 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                   />
                 )}
 
-                <div className="flex justify-end pt-2">
-                  <Button type="primary" loading={exporting} onClick={handleDownloadBackup}>
-                    📥 Download Backup JSON
+                <div className="flex flex-wrap justify-end gap-2 pt-2">
+                  <Button loading={exporting} onClick={() => void handleDownloadBackup('json')}>
+                    📄 Download JSON
+                  </Button>
+                  <Button
+                    type="primary"
+                    loading={exporting}
+                    onClick={() => void handleDownloadBackup('zip')}
+                  >
+                    🗜️ Download Zipped Backup (.zip)
                   </Button>
                 </div>
               </div>
@@ -140,11 +160,11 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
           },
           {
             key: 'import',
-            label: '📥 Import JSON',
+            label: '📥 Import Backup',
             children: (
               <div className="space-y-4 py-2">
                 <Upload.Dragger
-                  accept=".json,application/json"
+                  accept=".zip,.json,application/zip,application/json"
                   maxCount={1}
                   showUploadList={false}
                   beforeUpload={handleFileUpload}
@@ -152,7 +172,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                   <div className="py-4 space-y-1">
                     <div className="text-2xl" aria-hidden="true">📂</div>
                     <div className="text-sm font-medium">
-                      Click or drag a StickyDiary .json backup file here
+                      Click or drag a StickyDiary .zip or .json backup file here
                     </div>
                     <div className="text-xs opacity-65">
                       Validated with Zod schema inside a single atomic IndexedDB transaction
