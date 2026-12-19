@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "StickyDiary",
   "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs1s9aFCTpTovYrDe2h7QTml7DmTfhr53pJPppzuisDg6LhcfyZidUml0oM0ZViXiUeBNcXBFl+xHI/9xjIDuAIAgwrjA7NlPSHdeAbfr6f6tc1UzNOkqkgd+p0EoLaKTL/bb2ypUMkHAsOb5qlvgX+uJKtJd+hDl3NeHpu9eFAaxjunA96DCbMN4xncOJluM5WQyXiTC/eKyoiind8joTrx4zuDRYp/hsv8pc1d/7yL4JI97fLQm/zRW64Vo++SP7G9Rdl2JUdZvFpAuwRu3lFUxULd1DyhgXMt+/DzNv1cAoXFqV2gC96eV68gRK1LDxyWQ8Jy/upGsJbxUFnCZQQIDAQAB",
   "description": "Sticky-note diary, tabbed notebook, web clipper, and offline read-later extension stored locally in IndexedDB.",
   "icons": {
     "16": "icons/icon-16.png",

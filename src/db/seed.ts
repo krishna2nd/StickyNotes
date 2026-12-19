@@ -70,6 +70,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showFilterBar: true,
   googleDriveConnected: false,
   googleDriveEmail: null,
+  googleDriveCustomClientId: null,
   googleDriveAutoDailyBackup: true,
   googleDriveBackupFileName: 'stickydiary-backup.zip',
   googleDriveBackupFileId: null,

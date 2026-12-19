@@ -78,4 +78,17 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
       body: JSON.stringify({ key: 'value', enabled: true, items: [] }, null, 2),
     }),
   },
+  {
+    id: 'rich-html',
+    icon: '🌐',
+    label: 'Rich HTML Document',
+    description: 'Visual HTML layout with styles, tables & media',
+    contentType: 'html',
+    importanceId: 'info',
+    tags: ['html', 'layout'],
+    buildNote: () => ({
+      title: 'Rich HTML Document',
+      body: `<header style="padding: 10px 14px; border-radius: 8px; background: linear-gradient(135deg, #1677ff 0%, #722ed1 100%); color: #ffffff;"><h2 style="margin: 0;">Rich HTML Document</h2></header><p>Edit text, colours, gradients, animations, tables, lists, media, and layouts using the toolbar above.</p>`,
+    }),
+  },
 ];

@@ -102,6 +102,7 @@ export interface AppSettings {
   showFilterBar: boolean;
   googleDriveConnected: boolean;
   googleDriveEmail: string | null;
+  googleDriveCustomClientId?: string | null;
   googleDriveAutoDailyBackup: boolean;
   googleDriveBackupFileName: string;
   googleDriveBackupFileId: string | null;

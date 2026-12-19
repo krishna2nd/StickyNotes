@@ -16,6 +16,7 @@ import {
 import { db } from '../db/database';
 import { ImportanceRepo, SettingsRepo } from '../db/repositories';
 import {
+  GCP_PROJECT_ID,
   connectGoogleDrive,
   deleteDriveBackupFile,
   disconnectGoogleDrive,
@@ -61,6 +62,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [newBorder, setNewBorder] = useState('#242938');
   const [newNoteTint, setNewNoteTint] = useState(0.22);
   const [driveBusy, setDriveBusy] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
 
   const dashboardUrl = getDashboardUrl();
   const extensionRedirectUri = getExtensionRedirectUri();
@@ -73,24 +75,26 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const ensureDriveToken = async (): Promise<string> => {
     const existing = getAccessToken();
     if (existing) return existing;
-    const res = await connectGoogleDrive();
+    const res = await connectGoogleDrive(settings.googleDriveCustomClientId);
     return res.accessToken;
   };
 
   const handleConnectDrive = async () => {
     setDriveBusy(true);
+    setDriveError(null);
     try {
-      const { user, accessToken } = await connectGoogleDrive();
+      const { user, accessToken } = await connectGoogleDrive(settings.googleDriveCustomClientId);
       const uploaded = await runGoogleDriveBackup(db, { ...settings, googleDriveConnected: true }, accessToken);
       msgApi.success(
         `Connected ${user.email ?? 'Google Drive'} and synced ${uploaded.name}.`,
       );
     } catch (err) {
-      msgApi.error(
+      const messageText =
         err instanceof Error
           ? err.message
-          : 'Could not connect Google Drive. Please allow pop-ups and try again.',
-      );
+          : 'Could not connect Google Drive. Please allow pop-ups and try again.';
+      setDriveError(messageText);
+      msgApi.error(messageText);
     } finally {
       setDriveBusy(false);
     }
@@ -240,23 +244,71 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           </div>
 
           {!settings.googleDriveConnected ? (
-            <div className="pt-1 space-y-2">
+            <div className="pt-1 space-y-2.5">
               <GoogleSignInButton
                 onClick={() => void handleConnectDrive()}
                 loading={driveBusy}
                 label="Connect Google Drive"
               />
+              {driveError && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  closable
+                  onClose={() => setDriveError(null)}
+                  title="Google Drive authorization did not complete"
+                  description={
+                    <div className="text-xs space-y-1">
+                      <div>{driveError}</div>
+                      {extensionRedirectUri && (
+                        <div>
+                          If Google showed <code>Error 400: redirect_uri_mismatch</code>, add the
+                          Redirect URI below to <strong>Authorized redirect URIs</strong> in your
+                          Google Cloud OAuth Client, then click Connect again.
+                        </div>
+                      )}
+                    </div>
+                  }
+                />
+              )}
               {extensionRedirectUri && (
-                <div className="text-xs opacity-75 space-y-1">
-                  <div>
-                    Extension OAuth Redirect URI (add to Google Cloud OAuth Client if prompted):
+                <div
+                  className="text-xs space-y-2.5 p-3 rounded border"
+                  style={{ borderColor: resolved.borderColor }}
+                >
+                  <div className="font-semibold">Extension OAuth Setup (Brave / Chrome MV3)</div>
+                  <div className="opacity-85 space-y-1">
+                    <div>
+                      AI Studio&apos;s default client does not allow editing redirect URIs. To
+                      connect inside the Brave extension:
+                    </div>
+                    <ol className="list-decimal pl-4 space-y-1 m-0">
+                      <li>
+                        Open{' '}
+                        <a
+                          href={`https://console.cloud.google.com/apis/credentials/oauthclient?project=${encodeURIComponent(GCP_PROJECT_ID)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline font-medium"
+                        >
+                          Create OAuth Client ID
+                        </a>{' '}
+                        (select <strong>Application type: Web application</strong> — other types
+                        hide the Redirect URI option).
+                      </li>
+                      <li>
+                        Under <strong>Authorized redirect URIs</strong>, click{' '}
+                        <strong>+ ADD URI</strong> and paste this exact URL:
+                      </li>
+                    </ol>
                   </div>
                   <div className="flex items-center gap-2">
                     <Input
                       size="small"
                       readOnly
                       value={extensionRedirectUri}
-                      className="font-mono text-xs"
+                      className="font-mono text-[11px]"
+                      aria-label="Extension OAuth Redirect URI"
                     />
                     <Button
                       size="small"
@@ -271,6 +323,26 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     >
                       📋 Copy
                     </Button>
+                  </div>
+                  <div className="space-y-1 pt-0.5">
+                    <div className="opacity-85">
+                      3. Click <strong>Create</strong>, then paste your new{' '}
+                      <strong>Web OAuth Client ID</strong> below and click{' '}
+                      <strong>Connect Google Drive</strong>:
+                    </div>
+                    <Input
+                      size="small"
+                      allowClear
+                      value={settings.googleDriveCustomClientId ?? ''}
+                      onChange={(e) =>
+                        void updateSettings({
+                          googleDriveCustomClientId: e.target.value.trim() || null,
+                        })
+                      }
+                      placeholder="Paste Client ID (e.g. 123456-abc.apps.googleusercontent.com)"
+                      className="font-mono text-xs"
+                      aria-label="Custom Google OAuth Client ID"
+                    />
                   </div>
                 </div>
               )}

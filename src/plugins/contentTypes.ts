@@ -10,6 +10,8 @@ export interface ContentEditorProps {
   value: string;
   onChange: (nextValue: string) => void;
   onUploadImage?: (file: File) => Promise<string>;
+  resolvedAttachments?: Record<string, string>;
+  onTogglePreview?: () => void;
   isDark: boolean;
 }
 

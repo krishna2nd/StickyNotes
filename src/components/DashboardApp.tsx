@@ -157,7 +157,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     try {
       let token = getAccessToken();
       if (!token) {
-        const res = await connectGoogleDrive();
+        const res = await connectGoogleDrive(settings.googleDriveCustomClientId);
         token = res.accessToken;
       }
       const uploaded = await runGoogleDriveBackup(db, settings, token);

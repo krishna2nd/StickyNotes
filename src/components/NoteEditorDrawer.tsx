@@ -462,6 +462,10 @@ export const NoteEditorDrawer: React.FC<NoteEditorDrawerProps> = ({
                   value={draft.body}
                   onChange={(nextVal) => updateDraft({ body: nextVal })}
                   onUploadImage={handleUploadImage}
+                  resolvedAttachments={resolvedAttachments}
+                  onTogglePreview={() =>
+                    setSplitMode((prev) => (prev === 'preview' ? 'split' : 'preview'))
+                  }
                   isDark={isDark}
                 />
               </div>

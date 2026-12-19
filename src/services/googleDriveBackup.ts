@@ -6,11 +6,10 @@ import { isExtensionContext } from '../utils/chromeApi';
 import { createStickyDiaryZipBlob } from '../utils/exportImport';
 import { getLocalDateKey } from '../utils/search';
 
-export const SCOPES = [
-  'https://www.googleapis.com/auth/drive.file',
-  'https://www.googleapis.com/auth/userinfo.email',
-] as const;
+export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
 export const DEFAULT_DRIVE_BACKUP_FILENAME = 'stickydiary-backup.zip';
+export const DEFAULT_OAUTH_CLIENT_ID = firebaseConfig.oAuthClientId ?? '';
+export const GCP_PROJECT_ID = firebaseConfig.projectId ?? '';
 
 let cachedAccessToken: string | null = null;
 
@@ -81,24 +80,27 @@ export function clearAccessToken(): void {
 
 async function fetchGoogleUserEmail(accessToken: string): Promise<string | null> {
   try {
-    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    const res = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as { email?: string };
-    return typeof data.email === 'string' && data.email.trim() ? data.email.trim() : null;
+    const data = (await res.json()) as { user?: { emailAddress?: string } };
+    const email = data.user?.emailAddress;
+    return typeof email === 'string' && email.trim() ? email.trim() : null;
   } catch {
     return null;
   }
 }
 
-async function connectViaExtensionIdentity(): Promise<{ user: DriveUserInfo; accessToken: string }> {
+async function connectViaExtensionIdentity(
+  customClientId?: string | null,
+): Promise<{ user: DriveUserInfo; accessToken: string }> {
   if (!chrome.identity?.launchWebAuthFlow || !chrome.identity?.getRedirectURL) {
     throw new Error(
       'Browser identity API is unavailable. Reload the extension and ensure the "identity" permission is granted.',
     );
   }
-  const clientId = firebaseConfig.oAuthClientId?.trim();
+  const clientId = customClientId?.trim() || DEFAULT_OAUTH_CLIENT_ID.trim();
   if (!clientId) {
     throw new Error('Missing Google OAuth Client ID configuration.');
   }
@@ -110,7 +112,12 @@ async function connectViaExtensionIdentity(): Promise<{ user: DriveUserInfo; acc
     chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, (callbackUrl) => {
       const runtimeErr = chrome.runtime.lastError;
       if (runtimeErr) {
-        reject(new Error(runtimeErr.message || 'Google authorization window was closed or blocked.'));
+        reject(
+          new Error(
+            runtimeErr.message ||
+              `Google authorization was closed before completing. If you saw "redirect_uri_mismatch", add "${redirectUri}" to Authorized Redirect URIs in Google Cloud Console.`,
+          ),
+        );
         return;
       }
       if (!callbackUrl) {
@@ -125,7 +132,7 @@ async function connectViaExtensionIdentity(): Promise<{ user: DriveUserInfo; acc
   if (error) {
     if (error === 'redirect_uri_mismatch') {
       throw new Error(
-        `Google OAuth redirect_uri_mismatch. Add "${redirectUri}" to Authorized Redirect URIs in your Google Cloud OAuth Client.`,
+        `Error 400 redirect_uri_mismatch: Add "${redirectUri}" to Authorized Redirect URIs for OAuth client "${clientId}".`,
       );
     }
     throw new Error(errorDescription || `Google authorization failed (${error}).`);
@@ -171,9 +178,11 @@ async function connectViaWebPopup(): Promise<{ user: DriveUserInfo; accessToken:
   return { user: { email }, accessToken: cachedAccessToken };
 }
 
-export async function connectGoogleDrive(): Promise<{ user: DriveUserInfo; accessToken: string }> {
+export async function connectGoogleDrive(
+  customClientId?: string | null,
+): Promise<{ user: DriveUserInfo; accessToken: string }> {
   if (isExtensionContext()) {
-    return connectViaExtensionIdentity();
+    return connectViaExtensionIdentity(customClientId);
   }
   return connectViaWebPopup();
 }

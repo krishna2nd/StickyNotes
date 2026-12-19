@@ -200,4 +200,135 @@ html.dark .sticky-note-card:hover {
   border: 1px solid rgba(127, 127, 127, 0.25);
   padding: 0.35em 0.55em;
   text-align: left;
+  vertical-align: top;
 }
+
+.sd-prose th {
+  font-weight: 600;
+  background: rgba(127, 127, 127, 0.1);
+}
+
+.sd-prose dl {
+  margin: 0.5em 0;
+  padding-left: 0.25em;
+}
+
+.sd-prose dt {
+  font-weight: 700;
+  margin-top: 0.4em;
+}
+
+.sd-prose dd {
+  margin-left: 1.25em;
+  margin-bottom: 0.35em;
+  opacity: 0.9;
+}
+
+.sd-prose marquee {
+  display: block;
+  padding: 0.35em 0.6em;
+  border-radius: 6px;
+  background: rgba(22, 119, 255, 0.1);
+  margin: 0.4em 0;
+}
+
+.sd-prose video,
+.sd-prose audio {
+  max-width: 100%;
+  margin: 0.45em 0;
+  border-radius: 6px;
+}
+
+.sd-prose header,
+.sd-prose nav,
+.sd-prose main,
+.sd-prose aside,
+.sd-prose footer {
+  position: relative;
+}
+
+/* Custom list icon markers via data-list-icon */
+.sd-prose ul[data-list-icon] {
+  list-style: none;
+  padding-left: 1.55em;
+}
+
+.sd-prose ul[data-list-icon] > li {
+  position: relative;
+}
+
+.sd-prose ul[data-list-icon="✅"] > li::before { content: "✅"; position: absolute; left: -1.45em; }
+.sd-prose ul[data-list-icon="📌"] > li::before { content: "📌"; position: absolute; left: -1.45em; }
+.sd-prose ul[data-list-icon="⭐"] > li::before { content: "⭐"; position: absolute; left: -1.45em; }
+.sd-prose ul[data-list-icon="👉"] > li::before { content: "👉"; position: absolute; left: -1.45em; }
+.sd-prose ul[data-list-icon="🔥"] > li::before { content: "🔥"; position: absolute; left: -1.45em; }
+.sd-prose ul[data-list-icon="💎"] > li::before { content: "💎"; position: absolute; left: -1.45em; }
+.sd-prose ul[data-list-icon="⚡"] > li::before { content: "⚡"; position: absolute; left: -1.45em; }
+.sd-prose ul[data-list-icon="🔖"] > li::before { content: "🔖"; position: absolute; left: -1.45em; }
+
+/* View -> Show blocks helper in Rich HTML editor */
+.sd-show-blocks p,
+.sd-show-blocks h1,
+.sd-show-blocks h2,
+.sd-show-blocks h3,
+.sd-show-blocks h4,
+.sd-show-blocks h5,
+.sd-show-blocks h6,
+.sd-show-blocks blockquote,
+.sd-show-blocks dl,
+.sd-show-blocks header,
+.sd-show-blocks nav,
+.sd-show-blocks main,
+.sd-show-blocks aside,
+.sd-show-blocks footer,
+.sd-show-blocks section,
+.sd-show-blocks article {
+  outline: 1px dashed rgba(22, 119, 255, 0.4);
+  outline-offset: 2px;
+}
+
+/* CSS Animations for Rich HTML Studio */
+@keyframes sdFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sdSlideUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes sdPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.03); opacity: 0.88; }
+}
+
+@keyframes sdBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes sdFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes sdGlow {
+  0%, 100% { box-shadow: 0 0 6px rgba(22, 119, 255, 0.35); text-shadow: 0 0 6px rgba(22, 119, 255, 0.35); }
+  50% { box-shadow: 0 0 18px rgba(114, 46, 209, 0.65); text-shadow: 0 0 14px rgba(114, 46, 209, 0.65); }
+}
+
+@keyframes sdShimmer {
+  0% { filter: hue-rotate(0deg) brightness(1); }
+  50% { filter: hue-rotate(25deg) brightness(1.12); }
+  100% { filter: hue-rotate(0deg) brightness(1); }
+}
+
+.sd-anim-fade { animation: sdFadeIn 0.7s ease-out both; }
+.sd-anim-slide { animation: sdSlideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.sd-anim-pulse { display: inline-block; animation: sdPulse 2s ease-in-out infinite; }
+.sd-anim-bounce { display: inline-block; animation: sdBounce 1.5s ease-in-out infinite; }
+.sd-anim-float { display: inline-block; animation: sdFloat 3s ease-in-out infinite; }
+.sd-anim-glow { animation: sdGlow 2.4s ease-in-out infinite; border-radius: 6px; }
+.sd-anim-shimmer { animation: sdShimmer 3.2s linear infinite; }
+
