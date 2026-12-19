@@ -47,6 +47,8 @@ const NoteSchema = z.object({
   mediaUrls: z.array(z.string()).optional(),
   reminderAt: z.number().nullable(),
   deletedAt: z.number().nullable().optional().default(null),
+  customWidth: z.number().nullable().optional(),
+  customHeight: z.number().nullable().optional(),
   order: z.number(),
   createdAt: z.number(),
   updatedAt: z.number(),

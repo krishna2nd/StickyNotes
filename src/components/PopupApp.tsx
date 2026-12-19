@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Button, Divider, Input, Select, Space, Tooltip, message } from 'antd';
+import { Alert, Button, ColorPicker, Divider, Input, Select, Space, Tooltip, message } from 'antd';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
-import { GroupsRepo, NotesRepo } from '../db/repositories';
+import { GroupsRepo, ImportanceRepo, NotesRepo } from '../db/repositories';
 import { DEFAULT_IMPORTANCE_LEVELS } from '../db/seed';
 import type { ContentTypeId, Note } from '../types/models';
 import {
@@ -10,6 +10,7 @@ import {
   isExtensionContext,
   openDashboardInExtension,
 } from '../utils/chromeApi';
+import { PRIORITY_COLOR_PRESETS } from '../utils/color';
 import { findDuplicateUrlNote } from '../utils/reading';
 
 const { TextArea } = Input;
@@ -202,7 +203,7 @@ export const PopupApp: React.FC<PopupAppProps> = ({ onSaved, onOpenNoteInDashboa
         {/* Importance Colour Swatches */}
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium opacity-75">Importance</span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
             {importanceLevels.map((lvl) => {
               const active = importanceId === lvl.id;
               return (
@@ -222,6 +223,22 @@ export const PopupApp: React.FC<PopupAppProps> = ({ onSaved, onOpenNoteInDashboa
                 </Tooltip>
               );
             })}
+            {(() => {
+              const activeLvl = importanceLevels.find((l) => l.id === importanceId);
+              if (!activeLvl) return null;
+              return (
+                <Tooltip title={`Customise colour for "${activeLvl.label}"`}>
+                  <ColorPicker
+                    size="small"
+                    value={activeLvl.color}
+                    presets={[{ label: 'Priority Palette', colors: PRIORITY_COLOR_PRESETS }]}
+                    onChange={(c) =>
+                      void ImportanceRepo.updateLevel(activeLvl.id, { color: c.toHexString() })
+                    }
+                  />
+                </Tooltip>
+              );
+            })()}
           </div>
         </div>
 

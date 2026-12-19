@@ -602,6 +602,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
           importanceFilter={importanceFilter}
           onImportanceFilterChange={setImportanceFilter}
           availableTags={availableTags}
+          tagColors={settings.tagColors}
           tagFilter={tagFilter}
           onTagFilterChange={setTagFilter}
           dateRange={dateRange}
@@ -671,6 +672,10 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
           onChangeGroup={(noteId, groupId) => void NotesRepo.update(noteId, { groupId })}
           onSelectTag={(tag) => setTagFilter((prev) => (prev === tag ? null : tag))}
           onToggleChecklist={(n, idx) => void handleToggleChecklist(n, idx)}
+          tagColors={settings.tagColors}
+          onResizeNote={(id, customWidth, customHeight) =>
+            void NotesRepo.update(id, { customWidth, customHeight })
+          }
         />
       </main>
 
@@ -681,6 +686,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
         groups={groups}
         importanceLevels={importanceLevels}
         allTags={availableTags}
+        tagColors={settings.tagColors}
         isDark={resolved.isDark}
       />
 
@@ -716,6 +722,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
         onClose={() => setSettingsOpen(false)}
         groups={groups}
         importanceLevels={importanceLevels}
+        allTags={availableTags}
         activeTab={activeTab}
         onSelectTab={(tab) => void handleTabChange(tab)}
       />

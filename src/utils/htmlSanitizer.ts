@@ -165,7 +165,7 @@ const ALLOWED_HTML_TAGS = [
   'a', 'abbr', 'address', 'article', 'aside', 'audio', 'b', 'bdi', 'bdo',
   'blockquote', 'br', 'caption', 'cite', 'code', 'col', 'colgroup', 'dd',
   'del', 'details', 'dfn', 'div', 'dl', 'dt', 'em', 'figcaption', 'figure',
-  'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'i', 'img',
+  'font', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'i', 'img',
   'ins', 'kbd', 'li', 'main', 'mark', 'marquee', 'nav', 'ol', 'p', 'pre',
   'q', 's', 'samp', 'section', 'small', 'source', 'span', 'strong', 'sub',
   'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'time',
@@ -174,10 +174,10 @@ const ALLOWED_HTML_TAGS = [
 
 const ALLOWED_HTML_ATTR = [
   'alt', 'align', 'autoplay', 'behavior', 'bgcolor', 'border', 'cellpadding',
-  'cellspacing', 'class', 'colspan', 'controls', 'data-anim', 'data-list-icon',
-  'data-z', 'direction', 'height', 'href', 'id', 'loop', 'muted', 'name',
+  'cellspacing', 'class', 'color', 'colspan', 'controls', 'data-anim', 'data-list-icon',
+  'data-z', 'direction', 'face', 'height', 'href', 'id', 'loop', 'muted', 'name',
   'poster', 'preload', 'referrerpolicy', 'rel', 'rowspan', 'scrollamount',
-  'scrolldelay', 'src', 'start', 'style', 'target', 'title', 'type', 'valign',
+  'scrolldelay', 'size', 'src', 'start', 'style', 'target', 'title', 'type', 'valign',
   'width',
 ];
 

@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Checkbox, Dropdown, Popconfirm, Tooltip } from 'antd';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { AttachmentsRepo } from '../db/repositories';
 import { getContentPlugin } from '../plugins/contentTypes';
 import type { Group, ImportanceLevel, Note } from '../types/models';
-import { getNoteCardPalette } from '../utils/color';
+import { getNoteCardPalette, getTagBadgeStyle } from '../utils/color';
 import { extractDomain } from '../utils/reading';
 import { getChecklistProgress, getHighlightSegments } from '../utils/search';
 
@@ -36,6 +36,8 @@ interface NoteCardProps {
   onChangeGroup: (noteId: string, groupId: string | null) => void;
   onSelectTag: (tag: string) => void;
   onToggleChecklist: (note: Note, checkboxIndex: number) => void;
+  tagColors?: Record<string, string>;
+  onResizeNote?: (id: string, customWidth: number | null, customHeight: number | null) => void;
 }
 
 const HighlightText: React.FC<{ text: string; query: string }> = ({ text, query }) => {
@@ -85,8 +87,12 @@ export const NoteCard: React.FC<NoteCardProps> = ({
   onChangeGroup,
   onSelectTag,
   onToggleChecklist,
+  tagColors,
+  onResizeNote,
 }) => {
   const [resolvedAttachments, setResolvedAttachments] = useState<Record<string, string>>({});
+  const [resizingSize, setResizingSize] = useState<{ width: number; height: number } | null>(null);
+  const articleElRef = useRef<HTMLElement | null>(null);
 
   const {
     attributes,
@@ -95,7 +101,48 @@ export const NoteCard: React.FC<NoteCardProps> = ({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: note.id, disabled: !draggable || isOverlay });
+  } = useSortable({ id: note.id, disabled: !draggable || isOverlay || resizingSize !== null });
+
+  const setCombinedRef = (el: HTMLElement | null) => {
+    articleElRef.current = el;
+    if (!isOverlay) {
+      setNodeRef(el);
+    }
+  };
+
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!onResizeNote || !articleElRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const rect = articleElRef.current.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startW = rect.width;
+    const startH = rect.height;
+    let latestW = Math.round(startW);
+    let latestH = Math.round(startH);
+
+    setResizingSize({ width: latestW, height: latestH });
+
+    const onMove = (ev: PointerEvent) => {
+      latestW = Math.max(240, Math.min(960, Math.round(startW + (ev.clientX - startX))));
+      latestH = Math.max(200, Math.min(760, Math.round(startH + (ev.clientY - startY))));
+      setResizingSize({ width: latestW, height: latestH });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      setResizingSize(null);
+      onResizeNote(note.id, latestW, latestH);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   useEffect(() => {
     let active = true;
@@ -161,22 +208,32 @@ export const NoteCard: React.FC<NoteCardProps> = ({
 
   const bookmarkColor = group?.color ?? (isDark ? '#64748b' : '#94a3b8');
 
+  const activeWidth = resizingSize?.width ?? note.customWidth ?? null;
+  const activeHeight = resizingSize?.height ?? note.customHeight ?? null;
+
   return (
     <article
-      ref={isOverlay ? undefined : setNodeRef}
+      ref={setCombinedRef}
       style={{
         transform: isOverlay ? undefined : CSS.Transform.toString(transform),
-        transition: isOverlay ? undefined : transition,
+        transition: isOverlay || resizingSize ? 'none' : transition,
         opacity: isDragging && !isOverlay ? 0.35 : isBinned ? 0.88 : 1,
         backgroundColor: palette.background,
         borderColor: selected ? '#1677ff' : palette.border,
         color: palette.text,
+        width: activeWidth ? `${activeWidth}px` : undefined,
+        height: activeHeight ? `${activeHeight}px` : undefined,
+        flex: activeWidth ? '0 0 auto' : '1 1 290px',
+        minWidth: activeWidth ? undefined : 270,
+        maxWidth: activeWidth ? '100%' : 'min(100%, 420px)',
         '--note-fold-color': palette.foldCorner,
         '--note-scrollbar-thumb': palette.scrollbarThumb,
       } as React.CSSProperties}
-      className={`sticky-note-card rounded-lg border flex flex-col justify-between p-4 min-h-[240px] max-h-[380px] ${
-        handwriting ? 'sticky-note-handwriting' : ''
-      } ${selected ? 'ring-2 ring-blue-500' : ''} ${isOverlay ? 'shadow-2xl scale-[1.02]' : ''}`}
+      className={`sticky-note-card rounded-lg border flex flex-col justify-between p-4 ${
+        activeHeight ? '' : 'min-h-[240px] max-h-[380px]'
+      } ${handwriting ? 'sticky-note-handwriting' : ''} ${
+        selected ? 'ring-2 ring-blue-500' : ''
+      } ${isOverlay ? 'shadow-2xl scale-[1.02]' : ''}`}
       data-testid={`note-card-${note.id}`}
     >
       <div className="sticky-note-fold" aria-hidden="true" />
@@ -288,10 +345,10 @@ export const NoteCard: React.FC<NoteCardProps> = ({
         )}
       </div>
 
-      {/* Scrollable Note Content Body (Mac-like hover scrollbar) */}
+      {/* Scrollable Note Content Body (Theme-colored scrollbar) */}
       <div
-        className="mac-scroll flex-1 pr-1 my-1 cursor-pointer"
-        style={{ maxHeight: 205 }}
+        className="mac-scroll flex-1 min-h-0 pr-1.5 my-1 cursor-pointer"
+        style={activeHeight ? undefined : { maxHeight: 205 }}
         onClick={() => onOpenEditor(note)}
       >
         <DisplayComponent
@@ -334,21 +391,29 @@ export const NoteCard: React.FC<NoteCardProps> = ({
               <span>{plugin.label}</span>
             </>
           )}
-          {note.tags.map((tag) => (
-            <React.Fragment key={tag}>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTag(tag);
-                }}
-                className="bg-transparent border-0 p-0 text-xs text-inherit cursor-pointer hover:underline"
-              >
-                #<HighlightText text={tag} query={searchQuery} />
-              </button>
-            </React.Fragment>
-          ))}
+          {note.tags.map((tag) => {
+            const badgeStyle = getTagBadgeStyle(tag, tagColors, isDark);
+            return (
+              <React.Fragment key={tag}>
+                {!badgeStyle && <span aria-hidden="true">·</span>}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectTag(tag);
+                  }}
+                  className={
+                    badgeStyle
+                      ? 'px-1.5 py-0.5 rounded border text-[11px] font-medium cursor-pointer hover:opacity-90 leading-tight'
+                      : 'bg-transparent border-0 p-0 text-xs text-inherit cursor-pointer hover:underline'
+                  }
+                  style={badgeStyle ?? undefined}
+                >
+                  #<HighlightText text={tag} query={searchQuery} />
+                </button>
+              </React.Fragment>
+            );
+          })}
         </div>
 
         {note.reminderAt && !isBinned && (
@@ -510,6 +575,23 @@ export const NoteCard: React.FC<NoteCardProps> = ({
           </div>
         )}
       </div>
+
+      {!isOverlay && onResizeNote && (
+        <div
+          className="sticky-resize-handle"
+          onPointerDown={handleResizePointerDown}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            onResizeNote(note.id, null, null);
+          }}
+          title="Drag to resize note (double-click to reset size)"
+          aria-label={`Resize ${note.title || 'Untitled Note'}`}
+          role="separator"
+        >
+          ◢
+        </div>
+      )}
     </article>
   );
 };

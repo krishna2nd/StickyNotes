@@ -111,3 +111,56 @@ export function getNoteCardPalette(
     scrollbarThumb,
   };
 }
+
+export const HTML_FONT_COLOR_PRESETS: string[] = [
+  // Neutrals & inks
+  '#000000', '#1f2937', '#374151', '#4b5563', '#6b7280', '#9ca3af', '#d1d5db', '#ffffff',
+  // Warm tones
+  '#7f1d1d', '#dc2626', '#ef4444', '#f87171', '#ea580c', '#f97316', '#fb923c', '#f59e0b',
+  '#b45309', '#eab308', '#facc15', '#84cc16', '#15803d', '#22c55e', '#10b981', '#14b8a6',
+  // Cool tones & accents
+  '#0e7490', '#06b6d4', '#0284c7', '#1677ff', '#2563eb', '#4f46e5', '#7c3aed', '#9333ea',
+  '#a855f7', '#c026d3', '#db2777', '#e11d48',
+];
+
+export const HTML_BG_COLOR_PRESETS: string[] = [
+  // Soft highlights
+  '#fef9c3', '#fef08a', '#fde047', '#ffedd5', '#fed7aa', '#fee2e2', '#fecaca', '#fce7f3',
+  '#fae8ff', '#f3e8ff', '#e0e7ff', '#dbeafe', '#e0f2fe', '#cffafe', '#ccfbf1', '#dcfce7',
+  '#ecfccb', '#f3f4f6',
+  // Rich / bold fills
+  '#ef4444', '#f97316', '#f59e0b', '#22c55e', '#06b6d4', '#1677ff', '#6366f1', '#9333ea',
+  '#ec4899', '#334155', '#1e293b', '#0f172a',
+];
+
+export const PRIORITY_COLOR_PRESETS: string[] = [
+  '#ff4d4f', '#cf1322', '#fa541c', '#fa8c16', '#d46b08', '#faad14', '#fadb14', '#a0d911',
+  '#52c41a', '#389e0d', '#13c2c2', '#08979c', '#1677ff', '#0958d9', '#2f54eb', '#1d39c4',
+  '#722ed1', '#531dab', '#eb2f96', '#c41d7f', '#595959', '#8c8c8c', '#d9d9d9', '#000000',
+];
+
+export const TAG_COLOR_PRESETS: string[] = [
+  '#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16', '#22c55e', '#10b981', '#14b8a6',
+  '#06b6d4', '#0ea5e9', '#1677ff', '#3b82f6', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef',
+  '#ec4899', '#f43f5e', '#64748b', '#475569',
+];
+
+export interface TagBadgeStyle {
+  backgroundColor: string;
+  borderColor: string;
+  color: string;
+}
+
+export function getTagBadgeStyle(
+  tag: string,
+  tagColors: Record<string, string> | undefined,
+  isDark: boolean,
+): TagBadgeStyle | null {
+  const hex = tagColors?.[tag];
+  if (!hex) return null;
+  const backgroundColor = blendHex(hex, isDark ? '#14161d' : '#ffffff', isDark ? 0.34 : 0.22);
+  const borderColor = blendHex(hex, isDark ? '#2a2e3b' : '#e5e7eb', isDark ? 0.65 : 0.55);
+  const color = isDark ? blendHex(hex, '#ffffff', 0.45) : blendHex(hex, '#111827', 0.65);
+  return { backgroundColor, borderColor, color };
+}
+

@@ -49,6 +49,8 @@ interface NoteBoardProps {
   onChangeGroup: (noteId: string, groupId: string | null) => void;
   onSelectTag: (tag: string) => void;
   onToggleChecklist: (note: Note, checkboxIndex: number) => void;
+  tagColors?: Record<string, string>;
+  onResizeNote?: (id: string, customWidth: number | null, customHeight: number | null) => void;
 }
 
 export const NoteBoard: React.FC<NoteBoardProps> = ({
@@ -83,6 +85,8 @@ export const NoteBoard: React.FC<NoteBoardProps> = ({
   onChangeGroup,
   onSelectTag,
   onToggleChecklist,
+  tagColors,
+  onResizeNote,
 }) => {
   const [draggingId, setDraggingId] = useState<string | null>(null);
 
@@ -235,12 +239,7 @@ export const NoteBoard: React.FC<NoteBoardProps> = ({
     ) : null;
 
   const renderGrid = (items: Note[]) => (
-    <div
-      className="w-full grid gap-4"
-      style={{
-        gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
-      }}
-    >
+    <div className="w-full flex flex-wrap items-start gap-4">
       {items.map((note) => (
         <NoteCard
           key={note.id}
@@ -269,6 +268,8 @@ export const NoteBoard: React.FC<NoteBoardProps> = ({
           onChangeGroup={onChangeGroup}
           onSelectTag={onSelectTag}
           onToggleChecklist={onToggleChecklist}
+          tagColors={tagColors}
+          onResizeNote={onResizeNote}
         />
       ))}
     </div>
@@ -335,6 +336,7 @@ export const NoteBoard: React.FC<NoteBoardProps> = ({
                 onChangeGroup={() => undefined}
                 onSelectTag={() => undefined}
                 onToggleChecklist={() => undefined}
+                tagColors={tagColors}
               />
             ) : null}
           </DragOverlay>

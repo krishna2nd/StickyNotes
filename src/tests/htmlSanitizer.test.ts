@@ -52,4 +52,12 @@ describe('sanitizeRichHtml', () => {
     expect(classic?.html).toContain('<aside');
     expect(classic?.html).toContain('<footer');
   });
+
+  it('preserves inline span colors, background highlights, and legacy font color tags', () => {
+    const input = `<p><span style="color: #dc2626; background-color: #fef08a;">Colored</span> and <font color="#1677ff" size="4">Legacy</font></p>`;
+    const clean = sanitizeRichHtml(input);
+    expect(clean).toContain('color: #dc2626');
+    expect(clean).toContain('background-color: #fef08a');
+    expect(clean).toContain('<font color="#1677ff"');
+  });
 });

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Button,
+  ColorPicker,
   DatePicker,
   Drawer,
   Input,
@@ -19,12 +20,19 @@ import { db } from '../db/database';
 import {
   AttachmentsRepo,
   GroupsRepo,
+  ImportanceRepo,
   MAX_ATTACHMENT_BYTES,
   NotesRepo,
+  SettingsRepo,
 } from '../db/repositories';
 import { getAllContentPlugins, getContentPlugin } from '../plugins/contentTypes';
 import type { Attachment, ContentTypeId, Group, ImportanceLevel, Note, TriageDecisionResult } from '../types/models';
 import { scheduleNoteReminder } from '../utils/chromeApi';
+import {
+  PRIORITY_COLOR_PRESETS,
+  TAG_COLOR_PRESETS,
+  getTagBadgeStyle,
+} from '../utils/color';
 
 interface NoteEditorDrawerProps {
   note: Note | null;
@@ -33,6 +41,7 @@ interface NoteEditorDrawerProps {
   groups: Group[];
   importanceLevels: ImportanceLevel[];
   allTags: string[];
+  tagColors?: Record<string, string>;
   isDark: boolean;
 }
 
@@ -43,6 +52,7 @@ export const NoteEditorDrawer: React.FC<NoteEditorDrawerProps> = ({
   groups,
   importanceLevels,
   allTags,
+  tagColors,
   isDark,
 }) => {
   const [msgApi, contextHolder] = message.useMessage();
@@ -544,6 +554,22 @@ export const NoteEditorDrawer: React.FC<NoteEditorDrawerProps> = ({
                   {importanceLevels.find((l) => l.id === draft.importanceId)?.glyph}{' '}
                   {importanceLevels.find((l) => l.id === draft.importanceId)?.label}
                 </span>
+                {(() => {
+                  const activeLvl = importanceLevels.find((l) => l.id === draft.importanceId);
+                  if (!activeLvl) return null;
+                  return (
+                    <Tooltip title={`Customise colour for "${activeLvl.label}"`}>
+                      <ColorPicker
+                        size="small"
+                        value={activeLvl.color}
+                        presets={[{ label: 'Priority Palette', colors: PRIORITY_COLOR_PRESETS }]}
+                        onChange={(c) =>
+                          void ImportanceRepo.updateLevel(activeLvl.id, { color: c.toHexString() })
+                        }
+                      />
+                    </Tooltip>
+                  );
+                })()}
               </div>
             </div>
 
@@ -594,7 +620,7 @@ export const NoteEditorDrawer: React.FC<NoteEditorDrawerProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-xs font-semibold">Tags</div>
+              <div className="text-xs font-semibold">Tags &amp; Custom Colours</div>
               <Select
                 mode="tags"
                 value={draft.tags}
@@ -602,7 +628,58 @@ export const NoteEditorDrawer: React.FC<NoteEditorDrawerProps> = ({
                 placeholder="Add tags..."
                 className="w-full"
                 options={allTags.map((t) => ({ value: t, label: `#${t}` }))}
+                tagRender={({ label, value: tagVal, closable, onClose: onTagClose }) => {
+                  const badge = getTagBadgeStyle(String(tagVal), tagColors, isDark);
+                  return (
+                    <span
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 mr-1 my-0.5 rounded border text-xs"
+                      style={
+                        badge ?? {
+                          backgroundColor: isDark ? '#1e2230' : '#f3f4f6',
+                          borderColor: isDark ? '#2e3446' : '#d1d5db',
+                        }
+                      }
+                    >
+                      <span>{label}</span>
+                      {closable && (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                          }}
+                          onClick={onTagClose}
+                          className="bg-transparent border-0 p-0 text-inherit cursor-pointer opacity-70 hover:opacity-100 leading-none"
+                          aria-label={`Remove tag ${String(tagVal)}`}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  );
+                }}
               />
+              {draft.tags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {draft.tags.map((tag) => {
+                    const currentHex = tagColors?.[tag] ?? '#1677ff';
+                    return (
+                      <div key={tag} className="inline-flex items-center gap-1 text-[11px]">
+                        <ColorPicker
+                          size="small"
+                          value={currentHex}
+                          presets={[{ label: 'Tag Palette', colors: TAG_COLOR_PRESETS }]}
+                          onChange={(c) => {
+                            const nextColors = { ...(tagColors ?? {}), [tag]: c.toHexString() };
+                            void SettingsRepo.update({ tagColors: nextColors });
+                          }}
+                        />
+                        <span className="opacity-80">#{tag}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">

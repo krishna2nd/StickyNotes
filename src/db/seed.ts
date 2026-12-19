@@ -76,6 +76,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   googleDriveBackupFileId: null,
   lastDriveBackupDate: null,
   lastDriveBackupAt: null,
+  tagColors: {},
   seeded: false,
 };
 

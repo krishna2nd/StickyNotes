@@ -29,14 +29,18 @@ import {
 import { useStickyTheme } from '../state/ThemeContext';
 import type { AppFontFamily, CustomTheme, Group, ImportanceLevel, ThemeMode } from '../types/models';
 import { getDashboardUrl, isExtensionContext, syncStartupSettingsToExtensionStorage } from '../utils/chromeApi';
+import { PRIORITY_COLOR_PRESETS, TAG_COLOR_PRESETS, getTagBadgeStyle } from '../utils/color';
 import { importStickyDiaryBackup, parseZipOrJsonBackup } from '../utils/exportImport';
 import { GoogleSignInButton } from './GoogleSignInButton';
+
+const DEFAULT_PRIORITY_IDS = new Set(['critical', 'high', 'medium', 'low', 'info', 'none']);
 
 interface SettingsDrawerProps {
   open: boolean;
   onClose: () => void;
   groups: Group[];
   importanceLevels: ImportanceLevel[];
+  allTags: string[];
   activeTab: string;
   onSelectTab: (tab: string) => void;
 }
@@ -46,6 +50,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onClose,
   groups,
   importanceLevels,
+  allTags,
   activeTab,
   onSelectTab,
 }) => {
@@ -61,6 +66,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [newText, setNewText] = useState('#edf0f5');
   const [newBorder, setNewBorder] = useState('#242938');
   const [newNoteTint, setNewNoteTint] = useState(0.22);
+  const [newPriorityLabel, setNewPriorityLabel] = useState('');
+  const [newPriorityGlyph, setNewPriorityGlyph] = useState('🟣');
+  const [newPriorityColor, setNewPriorityColor] = useState('#722ed1');
+  const [newTagColorName, setNewTagColorName] = useState('');
+  const [newTagColorHex, setNewTagColorHex] = useState('#1677ff');
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveError, setDriveError] = useState<string | null>(null);
 
@@ -711,6 +721,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 <span className="text-base">{lvl.glyph}</span>
                 <ColorPicker
                   value={lvl.color}
+                  presets={[{ label: 'Priority Palette', colors: PRIORITY_COLOR_PRESETS }]}
                   onChange={(c) => void ImportanceRepo.updateLevel(lvl.id, { color: c.toHexString() })}
                 />
                 <Input
@@ -719,8 +730,184 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   onChange={(e) => void ImportanceRepo.updateLevel(lvl.id, { label: e.target.value })}
                   aria-label={`Importance label for ${lvl.id}`}
                 />
+                {!DEFAULT_PRIORITY_IDS.has(lvl.id) && (
+                  <Popconfirm
+                    title={`Delete priority "${lvl.label}"?`}
+                    okText="Delete"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => void ImportanceRepo.removeLevel(lvl.id)}
+                  >
+                    <Button size="small" type="text" danger aria-label={`Delete priority ${lvl.label}`}>
+                      🗑️
+                    </Button>
+                  </Popconfirm>
+                )}
               </div>
             ))}
+          </div>
+
+          <div
+            className="p-2.5 rounded-lg border space-y-2"
+            style={{ borderColor: resolved.borderColor }}
+          >
+            <div className="text-xs font-medium opacity-80">➕ Add Custom Priority Level</div>
+            <div className="flex items-center gap-2">
+              <Input
+                size="small"
+                value={newPriorityGlyph}
+                onChange={(e) => setNewPriorityGlyph(e.target.value.slice(0, 4))}
+                style={{ width: 48 }}
+                aria-label="New priority emoji"
+              />
+              <ColorPicker
+                value={newPriorityColor}
+                presets={[{ label: 'Priority Palette', colors: PRIORITY_COLOR_PRESETS }]}
+                onChange={(c) => setNewPriorityColor(c.toHexString())}
+              />
+              <Input
+                size="small"
+                placeholder="Priority name (e.g. Urgent)"
+                value={newPriorityLabel}
+                onChange={(e) => setNewPriorityLabel(e.target.value)}
+                onPressEnter={async () => {
+                  const trimmed = newPriorityLabel.trim();
+                  if (!trimmed) return;
+                  await ImportanceRepo.addLevel(trimmed, newPriorityColor, newPriorityGlyph || '●');
+                  setNewPriorityLabel('');
+                  msgApi.success(`Added priority "${trimmed}".`);
+                }}
+              />
+              <Button
+                size="small"
+                type="primary"
+                onClick={async () => {
+                  const trimmed = newPriorityLabel.trim();
+                  if (!trimmed) {
+                    msgApi.warning('Enter a priority name.');
+                    return;
+                  }
+                  await ImportanceRepo.addLevel(trimmed, newPriorityColor, newPriorityGlyph || '●');
+                  setNewPriorityLabel('');
+                  msgApi.success(`Added priority "${trimmed}".`);
+                }}
+              >
+                Add
+              </Button>
+            </div>
+          </div>
+        </section>
+
+        <Divider className="my-2" />
+
+        {/* Custom Tag Colours */}
+        <section className="space-y-3">
+          <h3 className="text-sm font-semibold m-0"># Tag Colours</h3>
+          <div className="text-xs opacity-75">
+            Assign a custom colour to any tag. Coloured badges appear on sticky notes, the editor,
+            and the tag filter dropdown.
+          </div>
+
+          {(() => {
+            const mergedTags = Array.from(
+              new Set([...allTags, ...Object.keys(settings.tagColors ?? {})]),
+            ).sort();
+            if (mergedTags.length === 0) {
+              return (
+                <div className="text-xs opacity-60 italic">
+                  No tags yet. Add a tag to a note or define one below.
+                </div>
+              );
+            }
+            return (
+              <div className="space-y-2">
+                {mergedTags.map((tag) => {
+                  const currentHex = settings.tagColors?.[tag];
+                  const badge = getTagBadgeStyle(tag, settings.tagColors, resolved.isDark);
+                  return (
+                    <div key={tag} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ColorPicker
+                          size="small"
+                          value={currentHex ?? '#94a3b8'}
+                          presets={[{ label: 'Tag Palette', colors: TAG_COLOR_PRESETS }]}
+                          onChange={(c) => {
+                            const nextColors = {
+                              ...(settings.tagColors ?? {}),
+                              [tag]: c.toHexString(),
+                            };
+                            void updateSettings({ tagColors: nextColors });
+                          }}
+                        />
+                        <span
+                          className={
+                            badge
+                              ? 'px-2 py-0.5 rounded border text-xs font-medium truncate'
+                              : 'text-xs truncate'
+                          }
+                          style={badge ?? undefined}
+                        >
+                          #{tag}
+                        </span>
+                        {!currentHex && (
+                          <span className="text-[11px] opacity-45">(default)</span>
+                        )}
+                      </div>
+                      {currentHex && (
+                        <Button
+                          size="small"
+                          type="text"
+                          onClick={() => {
+                            const nextColors = { ...(settings.tagColors ?? {}) };
+                            delete nextColors[tag];
+                            void updateSettings({ tagColors: nextColors });
+                          }}
+                        >
+                          Reset
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
+          <div className="flex items-center gap-2 pt-1">
+            <ColorPicker
+              size="small"
+              value={newTagColorHex}
+              presets={[{ label: 'Tag Palette', colors: TAG_COLOR_PRESETS }]}
+              onChange={(c) => setNewTagColorHex(c.toHexString())}
+            />
+            <Input
+              size="small"
+              placeholder="Pre-colour a tag (e.g. work)"
+              value={newTagColorName}
+              onChange={(e) => setNewTagColorName(e.target.value)}
+              onPressEnter={async () => {
+                const tag = newTagColorName.trim().replace(/^#/, '');
+                if (!tag) return;
+                await updateSettings({
+                  tagColors: { ...(settings.tagColors ?? {}), [tag]: newTagColorHex },
+                });
+                setNewTagColorName('');
+                msgApi.success(`Saved colour for #${tag}.`);
+              }}
+            />
+            <Button
+              size="small"
+              onClick={async () => {
+                const tag = newTagColorName.trim().replace(/^#/, '');
+                if (!tag) return;
+                await updateSettings({
+                  tagColors: { ...(settings.tagColors ?? {}), [tag]: newTagColorHex },
+                });
+                setNewTagColorName('');
+                msgApi.success(`Saved colour for #${tag}.`);
+              }}
+            >
+              Save Tag
+            </Button>
           </div>
         </section>
       </div>

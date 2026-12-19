@@ -11,6 +11,10 @@ import {
   Tabs,
 } from 'antd';
 import {
+  HTML_BG_COLOR_PRESETS,
+  HTML_FONT_COLOR_PRESETS,
+} from '../../utils/color';
+import {
   HTML_ANIMATIONS,
   HTML_GRADIENT_PRESETS,
   LAYOUT_PRESETS,
@@ -191,6 +195,7 @@ export const CssStyleStudioModal: React.FC<CssStyleStudioModalProps> = ({
             <ColorPicker
               size="small"
               value={textColor}
+              presets={[{ label: 'Font Colours', colors: HTML_FONT_COLOR_PRESETS }]}
               onChange={(c) => {
                 setTextColor(c.toHexString());
                 setUseTextColor(true);
@@ -206,6 +211,7 @@ export const CssStyleStudioModal: React.FC<CssStyleStudioModalProps> = ({
             <ColorPicker
               size="small"
               value={bgColor}
+              presets={[{ label: 'Background / Highlight', colors: HTML_BG_COLOR_PRESETS }]}
               onChange={(c) => {
                 setBgColor(c.toHexString());
                 setUseBgColor(true);

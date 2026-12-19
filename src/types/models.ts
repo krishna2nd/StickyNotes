@@ -24,6 +24,8 @@ export interface Note {
   mediaUrls?: string[];
   reminderAt: number | null;
   deletedAt: number | null;
+  customWidth?: number | null;
+  customHeight?: number | null;
   order: number;
   createdAt: number;
   updatedAt: number;
@@ -108,6 +110,7 @@ export interface AppSettings {
   googleDriveBackupFileId: string | null;
   lastDriveBackupDate: string | null;
   lastDriveBackupAt: number | null;
+  tagColors?: Record<string, string>;
   seeded: boolean;
 }
 

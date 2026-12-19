@@ -1,7 +1,9 @@
 import React from 'react';
 import { Button, DatePicker, Segmented, Select, Space, Switch } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
+import { useStickyTheme } from '../state/ThemeContext';
 import type { ImportanceLevel, SortOption } from '../types/models';
+import { getTagBadgeStyle } from '../utils/color';
 
 const { RangePicker } = DatePicker;
 
@@ -11,6 +13,7 @@ interface FilterBarProps {
   importanceFilter: string | null;
   onImportanceFilterChange: (id: string | null) => void;
   availableTags: string[];
+  tagColors?: Record<string, string>;
   tagFilter: string | null;
   onTagFilterChange: (tag: string | null) => void;
   dateRange: [number, number] | null;
@@ -41,6 +44,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   importanceFilter,
   onImportanceFilterChange,
   availableTags,
+  tagColors,
   tagFilter,
   onTagFilterChange,
   dateRange,
@@ -64,6 +68,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   hasActiveFilters,
   onResetFilters,
 }) => {
+  const { resolved } = useStickyTheme();
   const pickerValue: [Dayjs, Dayjs] | null = dateRange
     ? [dayjs(dateRange[0]), dayjs(dateRange[1])]
     : null;
@@ -95,8 +100,36 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           placeholder="# Tag"
           value={tagFilter ?? undefined}
           onChange={(val) => onTagFilterChange(val ?? null)}
-          style={{ minWidth: 140 }}
-          options={availableTags.map((t) => ({ value: t, label: `#${t}` }))}
+          style={{ minWidth: 150 }}
+          options={availableTags.map((t) => {
+            const customHex = tagColors?.[t];
+            const badge = getTagBadgeStyle(t, tagColors, resolved.isDark);
+            return {
+              value: t,
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  {customHex && (
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '9999px',
+                        backgroundColor: customHex,
+                        display: 'inline-block',
+                      }}
+                    />
+                  )}
+                  <span
+                    className={badge ? 'px-1.5 py-0.2 rounded border text-xs' : undefined}
+                    style={badge ?? undefined}
+                  >
+                    #{t}
+                  </span>
+                </span>
+              ),
+            };
+          })}
           aria-label="Filter by tag"
         />
 

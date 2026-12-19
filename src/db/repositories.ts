@@ -63,6 +63,8 @@ export class NotesRepository {
       mediaUrls: input.mediaUrls,
       reminderAt: input.reminderAt ?? null,
       deletedAt: input.deletedAt ?? null,
+      customWidth: input.customWidth ?? null,
+      customHeight: input.customHeight ?? null,
       order: input.order ?? count,
       createdAt: now,
       updatedAt: now,
@@ -224,6 +226,25 @@ export class ImportanceRepository {
 
   async updateLevel(id: string, patch: Partial<Pick<ImportanceLevel, 'label' | 'color' | 'glyph'>>): Promise<void> {
     await this.database.importanceLevels.update(id, patch);
+  }
+
+  async addLevel(label: string, color: string, glyph = '🟣'): Promise<ImportanceLevel> {
+    const existing = await this.getAll();
+    const maxRank = existing.reduce((max, l) => Math.max(max, l.rank), 0);
+    const id = createId('prio').toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const level: ImportanceLevel = {
+      id,
+      label: label.trim() || 'Custom',
+      color,
+      glyph: glyph.trim() || '🟣',
+      rank: maxRank + 1,
+    };
+    await this.database.importanceLevels.put(level);
+    return level;
+  }
+
+  async removeLevel(id: string): Promise<void> {
+    await this.database.importanceLevels.delete(id);
   }
 }
 

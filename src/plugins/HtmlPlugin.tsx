@@ -25,6 +25,7 @@ import {
   escapeHtmlAttr,
   sanitizeRichHtml,
 } from '../utils/htmlSanitizer';
+import { HTML_BG_COLOR_PRESETS, HTML_FONT_COLOR_PRESETS } from '../utils/color';
 import type { ContentDisplayProps, ContentEditorProps, ContentPlugin } from './contentTypes';
 
 const { TextArea } = Input;
@@ -79,8 +80,10 @@ export const HtmlEditor: React.FC<ContentEditorProps> = ({
   const [activeBlock, setActiveBlock] = useState('p');
   const [domPath, setDomPath] = useState<string[]>(['p']);
   const [activeZIndex, setActiveZIndex] = useState<number | null>(null);
-  const [textColor, setTextColor] = useState('#1677ff');
+  const [textColor, setTextColor] = useState('#dc2626');
   const [bgColor, setBgColor] = useState('#fef08a');
+  const [fontColorOpen, setFontColorOpen] = useState(false);
+  const [bgColorOpen, setBgColorOpen] = useState(false);
 
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [cssStudioOpen, setCssStudioOpen] = useState(false);
@@ -96,6 +99,8 @@ export const HtmlEditor: React.FC<ContentEditorProps> = ({
 
   const editableRef = useRef<HTMLDivElement | null>(null);
   const lastExternalValue = useRef<string>(value);
+  const lastModeRef = useRef<'rich' | 'source'>(mode);
+  const lastAttachmentsKeyRef = useRef<string>('');
   const savedRangeRef = useRef<Range | null>(null);
   const selectedElementRef = useRef<HTMLElement | null>(null);
 
@@ -123,17 +128,23 @@ export const HtmlEditor: React.FC<ContentEditorProps> = ({
   }, [onChange, serializeEditableHtml]);
 
   useEffect(() => {
-    if (mode === 'rich' && editableRef.current && value !== lastExternalValue.current) {
+    const attachmentsKey = resolvedAttachments
+      ? Object.entries(resolvedAttachments)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => `${k}:${v}`)
+          .join('|')
+      : '';
+    const modeChanged = lastModeRef.current !== mode;
+    const attachmentsChanged = lastAttachmentsKeyRef.current !== attachmentsKey;
+    const valueChanged = value !== lastExternalValue.current;
+
+    if (mode === 'rich' && editableRef.current && (modeChanged || attachmentsChanged || valueChanged)) {
       editableRef.current.innerHTML = sanitizeRichHtml(value, resolvedAttachments);
       lastExternalValue.current = value;
+      lastAttachmentsKeyRef.current = attachmentsKey;
     }
+    lastModeRef.current = mode;
   }, [value, mode, resolvedAttachments]);
-
-  useEffect(() => {
-    if (mode === 'rich' && editableRef.current) {
-      editableRef.current.innerHTML = sanitizeRichHtml(value, resolvedAttachments);
-    }
-  }, [mode, resolvedAttachments]);
 
   const captureSelection = useCallback(() => {
     const sel = window.getSelection();
@@ -236,31 +247,58 @@ export const HtmlEditor: React.FC<ContentEditorProps> = ({
   const applyInlineStyleToSelectionOrBlock = (
     styles: Record<string, string>,
     classNamesToAdd: string[] = [],
+    propsToRemove: string[] = [],
   ) => {
     if (mode !== 'rich' || !editableRef.current) return;
     restoreSelection();
     const sel = window.getSelection();
-    const hasTextSelection = Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
+    const hasTextSelection = Boolean(sel && !sel.isCollapsed && sel.toString().length > 0);
 
     if (hasTextSelection && sel && sel.rangeCount > 0) {
       const range = sel.getRangeAt(0);
-      const span = document.createElement('span');
-      for (const cls of classNamesToAdd) {
-        if (cls) span.classList.add(cls);
-      }
-      for (const [prop, val] of Object.entries(styles)) {
-        if (val) span.style.setProperty(prop, val);
-      }
-      try {
-        range.surroundContents(span);
-      } catch {
+      if (editableRef.current.contains(range.commonAncestorContainer)) {
         const frag = range.extractContents();
+        const span = document.createElement('span');
+        for (const cls of classNamesToAdd) {
+          if (cls) span.classList.add(cls);
+        }
+        // Clear conflicting nested inline color/background declarations so the new choice always takes effect
+        const propKeys = [...Object.keys(styles), ...propsToRemove];
+        if (propKeys.length > 0) {
+          const walker = document.createTreeWalker(frag, NodeFilter.SHOW_ELEMENT);
+          let current = walker.nextNode();
+          while (current) {
+            if (current instanceof HTMLElement) {
+              for (const prop of propKeys) {
+                current.style.removeProperty(prop);
+              }
+              if (current.tagName.toLowerCase() === 'font' && propKeys.includes('color')) {
+                current.removeAttribute('color');
+              }
+            }
+            current = walker.nextNode();
+          }
+        }
+        for (const prop of propsToRemove) {
+          span.style.removeProperty(prop);
+        }
+        for (const [prop, val] of Object.entries(styles)) {
+          if (val) span.style.setProperty(prop, val);
+        }
         span.appendChild(frag);
         range.insertNode(span);
+
+        // Keep the styled span selected so tweaking colours repeatedly updates the same text
+        const nextRange = document.createRange();
+        nextRange.selectNodeContents(span);
+        sel.removeAllRanges();
+        sel.addRange(nextRange);
+        savedRangeRef.current = nextRange.cloneRange();
+        selectedElementRef.current = span;
+
+        commitFromDom();
+        return;
       }
-      commitFromDom();
-      captureSelection();
-      return;
     }
 
     const target =
@@ -270,13 +308,46 @@ export const HtmlEditor: React.FC<ContentEditorProps> = ({
       for (const cls of classNamesToAdd) {
         if (cls) target.classList.add(cls);
       }
+      for (const prop of propsToRemove) {
+        target.style.removeProperty(prop);
+      }
+      if (target.tagName.toLowerCase() === 'font' && propsToRemove.includes('color')) {
+        target.removeAttribute('color');
+      }
       for (const [prop, val] of Object.entries(styles)) {
         if (val) target.style.setProperty(prop, val);
       }
       commitFromDom();
       captureSelection();
+    } else if (editableRef.current.textContent?.trim()) {
+      const span = document.createElement('span');
+      for (const [prop, val] of Object.entries(styles)) {
+        if (val) span.style.setProperty(prop, val);
+      }
+      while (editableRef.current.firstChild) {
+        span.appendChild(editableRef.current.firstChild);
+      }
+      editableRef.current.appendChild(span);
+      commitFromDom();
+      selectedElementRef.current = span;
     } else {
       msgApi.info('Select text or click inside an element first.');
+    }
+  };
+
+  const applyColorStyle = (kind: 'color' | 'background-color', hex: string | null) => {
+    if (kind === 'color') {
+      if (hex) {
+        setTextColor(hex);
+        applyInlineStyleToSelectionOrBlock({ color: hex });
+      } else {
+        applyInlineStyleToSelectionOrBlock({}, [], ['color']);
+      }
+    } else if (hex) {
+      setBgColor(hex);
+      applyInlineStyleToSelectionOrBlock({ 'background-color': hex });
+    } else {
+      applyInlineStyleToSelectionOrBlock({}, [], ['background-color', 'background']);
     }
   };
 
@@ -823,30 +894,157 @@ export const HtmlEditor: React.FC<ContentEditorProps> = ({
 
         <span className="opacity-25 px-0.5">|</span>
 
-        <Tooltip title="Font Colour">
-          <ColorPicker
-            size="small"
-            disabled={mode !== 'rich'}
-            value={textColor}
-            onChange={(c) => {
-              const hex = c.toHexString();
-              setTextColor(hex);
-              exec('foreColor', hex);
-            }}
-          />
-        </Tooltip>
-        <Tooltip title="Background Colour">
-          <ColorPicker
-            size="small"
-            disabled={mode !== 'rich'}
-            value={bgColor}
-            onChange={(c) => {
-              const hex = c.toHexString();
-              setBgColor(hex);
-              exec('hiliteColor', hex);
-            }}
-          />
-        </Tooltip>
+        <Popover
+          open={fontColorOpen}
+          onOpenChange={(open) => {
+            if (open) captureSelection();
+            setFontColorOpen(open);
+          }}
+          trigger="click"
+          title="Font Colour"
+          content={
+            <div className="space-y-2.5 w-[228px]">
+              <div className="grid grid-cols-9 gap-1">
+                {HTML_FONT_COLOR_PRESETS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    title={hex}
+                    aria-label={`Set font color ${hex}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      applyColorStyle('color', hex);
+                      setFontColorOpen(false);
+                    }}
+                    className="w-5 h-5 rounded-sm border cursor-pointer transition-transform hover:scale-110"
+                    style={{
+                      backgroundColor: hex,
+                      borderColor: textColor.toLowerCase() === hex.toLowerCase() ? '#1677ff' : borderCol,
+                      boxShadow: textColor.toLowerCase() === hex.toLowerCase() ? '0 0 0 1px #1677ff' : 'none',
+                    }}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t" style={{ borderColor: borderCol }}>
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span>Custom:</span>
+                  <ColorPicker
+                    size="small"
+                    value={textColor}
+                    onChange={(c) => {
+                      applyColorStyle('color', c.toHexString());
+                    }}
+                  />
+                </div>
+                <Button
+                  size="small"
+                  type="text"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    applyColorStyle('color', null);
+                    setFontColorOpen(false);
+                  }}
+                >
+                  Reset
+                </Button>
+              </div>
+            </div>
+          }
+        >
+          <Tooltip title="Font Colour (Click for palette)">
+            <Button
+              size="small"
+              type="text"
+              disabled={mode !== 'rich'}
+              onMouseDown={(e) => e.preventDefault()}
+              aria-label="Font colour"
+            >
+              <span className="inline-flex flex-col items-center leading-none">
+                <strong className="text-[13px]">A</strong>
+                <span
+                  aria-hidden="true"
+                  style={{ width: 14, height: 3, borderRadius: 1, backgroundColor: textColor }}
+                />
+              </span>
+            </Button>
+          </Tooltip>
+        </Popover>
+
+        <Popover
+          open={bgColorOpen}
+          onOpenChange={(open) => {
+            if (open) captureSelection();
+            setBgColorOpen(open);
+          }}
+          trigger="click"
+          title="Background / Highlight Colour"
+          content={
+            <div className="space-y-2.5 w-[228px]">
+              <div className="grid grid-cols-6 gap-1.5">
+                {HTML_BG_COLOR_PRESETS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    title={hex}
+                    aria-label={`Set background color ${hex}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      applyColorStyle('background-color', hex);
+                      setBgColorOpen(false);
+                    }}
+                    className="w-7 h-5 rounded-sm border cursor-pointer transition-transform hover:scale-110"
+                    style={{
+                      backgroundColor: hex,
+                      borderColor: bgColor.toLowerCase() === hex.toLowerCase() ? '#1677ff' : borderCol,
+                      boxShadow: bgColor.toLowerCase() === hex.toLowerCase() ? '0 0 0 1px #1677ff' : 'none',
+                    }}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t" style={{ borderColor: borderCol }}>
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span>Custom:</span>
+                  <ColorPicker
+                    size="small"
+                    value={bgColor}
+                    onChange={(c) => {
+                      applyColorStyle('background-color', c.toHexString());
+                    }}
+                  />
+                </div>
+                <Button
+                  size="small"
+                  type="text"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    applyColorStyle('background-color', null);
+                    setBgColorOpen(false);
+                  }}
+                >
+                  Clear
+                </Button>
+              </div>
+            </div>
+          }
+        >
+          <Tooltip title="Background / Highlight Colour (Click for palette)">
+            <Button
+              size="small"
+              type="text"
+              disabled={mode !== 'rich'}
+              onMouseDown={(e) => e.preventDefault()}
+              aria-label="Background colour"
+            >
+              <span className="inline-flex flex-col items-center leading-none">
+                <span className="text-[12px]">🖍</span>
+                <span
+                  aria-hidden="true"
+                  style={{ width: 14, height: 3, borderRadius: 1, backgroundColor: bgColor }}
+                />
+              </span>
+            </Button>
+          </Tooltip>
+        </Popover>
         <Tooltip title="CSS Styling, Gradients & Animations Studio">
           <Button
             size="small"

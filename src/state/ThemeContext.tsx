@@ -148,6 +148,9 @@ export const StickyThemeProvider: React.FC<{ children: React.ReactNode }> = ({ c
     root.style.setProperty('--app-surface', resolved.bgContainer);
     root.style.setProperty('--app-text', resolved.colorText);
     root.style.setProperty('--app-border', resolved.borderColor);
+    root.style.setProperty('--app-scroll-track', resolved.isDark ? resolved.bgContainer : resolved.bgBase);
+    root.style.setProperty('--app-scroll-thumb', resolved.isDark ? resolved.borderColor : '#cbd5e1');
+    root.style.setProperty('--app-scroll-thumb-hover', resolved.colorPrimary);
   }, [resolved]);
 
   const contextValue = useMemo<ThemeContextValue>(
